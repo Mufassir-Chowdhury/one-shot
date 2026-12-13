@@ -45,6 +45,14 @@ func _physics_process(_delta: float) -> void:
 		0:
 			if f == mark + 5:
 				game.start_run()
+				_expect(game.state == Game.S.INTRO and game.radio.size() >= 2, "a run opens on the chapter card with radio traffic")
+				game._next_radio()
+				_expect(game.radio_i == 1 and game.state == Game.S.INTRO, "radio steps to the next line")
+				game._next_radio()
+				_expect(game.state == Game.S.PLAY, "the room starts when the radio is done")
+				game.load_level(0)
+				_expect(game.radio.is_empty(), "radio doesn't replay on a retry")
+				_expect(Levels.DATA.size() == 14 and Levels.DATA[13]["map"].any(func(r): return "B" in r), "fourteen rooms ending on the boss")
 				game.load_level(1)
 				game.set_state(Game.S.PLAY)
 				game.st = 1.0
@@ -545,10 +553,14 @@ func _pad_flow() -> void:
 		42:
 			_expect(game.state == Game.S.INTRO, "controller A starts the run")
 			_expect(game.using_pad, "game switched to controller prompts")
-		60: _btn(JOY_BUTTON_A, true)
-		66: _btn(JOY_BUTTON_A, false)
+		44: _btn(JOY_BUTTON_A, true)
+		48: _btn(JOY_BUTTON_A, false)
+		50:
+			_expect(game.state == Game.S.INTRO and (game.radio_i > 0 or game.radio_c >= String(game.radio[0][1]).length()), "controller A moves the radio along")
+		60: _btn(JOY_BUTTON_START, true)
+		66: _btn(JOY_BUTTON_START, false)
 		72:
-			_expect(game.state == Game.S.PLAY, "controller A skips the room intro")
+			_expect(game.state == Game.S.PLAY, "controller Start skips the radio into the room")
 			_axis(JOY_AXIS_RIGHT_Y, 1.0)   # aim screen-down
 		90:
 			var want := game.screen_vec_to_world(Vector2.DOWN).angle()   # screen-down in iso

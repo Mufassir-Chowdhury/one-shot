@@ -1,6 +1,19 @@
 # One Shot
 
-A fast top-down action game built in **Godot 4.8**. You carry a single bullet. Fire it, then walk over to where it landed and pick it up before you can shoot again. Eight rooms, one-hit deaths, instant restarts, about five minutes for a full run.
+A fast top-down action game built in **Godot 4.8**. You carry a single bullet. Fire it, then walk over to where it landed and pick it up before you can shoot again. A campaign of four chapters and fourteen rooms, one-hit deaths, instant restarts.
+
+## Story
+
+You are **Kestrel**, a cleaner for the Vane syndicate. Your handler, **Mother**, issues you one round per job and expects the brass back. One night on Pier Nine you find a ledger with your own name in it, written in her hand.
+
+| Chapter | Place | Rooms |
+|---|---|---|
+| One · Salt | The docks: sodium light, rain, crates and barrels | Pier Nine, Loading Dock, The Yard, Foreman |
+| Two · Velvet | The Lacquer Room, a club: dark wood, magenta, booths | Velvet Rope, Back Rooms, Crossfire, The Lacquer Room |
+| Three · Glass | Vane Tower's office floors: carpet, desks, cold light, alarms | Lobby, Open Plan, Trading Floor |
+| Four · The Last Round | The penthouse: marble, couches, gold | Gallery, Witnesses, Mother |
+
+Each room opens on a card. A new chapter gets a title card, and radio traffic between Kestrel, Mother and the people in her way plays at the bottom while you look over the room: click or A for the next line, Esc or Start to skip. It plays once per run, not on retries. Finishing the last room plays the epilogue before your grade.
 
 ## Look
 
@@ -187,7 +200,7 @@ Guards close enough to see your muzzle flash know exactly where you are. Dogs he
 
 ## Aim assist
 
-On by default. If an enemy you can see is within a few degrees of your aim, the crosshair turns cyan, a bracket locks onto them, and the shot is pulled onto them. The cone is about 6° with a mouse and 15° on a gamepad, plus the target's own size.
+On by default. If an enemy you can see is within a few degrees of your aim, the crosshair turns pale, a bracket locks onto them, and the shot is pulled onto them. The cone is about 6° with a mouse and 15° on a gamepad, plus the target's own size.
 
 ## Project layout
 
@@ -197,12 +210,13 @@ scripts/game.gd        run state, level loading, sound propagation, aim assist, 
 scripts/enemy.gd       guard AI (perception, states, A* pathing via AStarGrid2D)
 scripts/player.gd      movement, dash, firing
 scripts/bullet.gd      the one round: piercing, shield blocks, pickup
-scripts/levels.gd      the eight room layouts as ASCII maps
+scripts/levels.gd      the campaign: rooms as ASCII maps, themes, chapter cards, radio lines, ending
+scripts/themes.gd      per-place materials, light and props
 scripts/sfx.gd         synthesised sound effects and music (no audio files)
 scripts/hud.gd, overlay.gd, art.gd, level_art.gd, decals.gd, body.gd, enemy_bullet.gd
 tests/smoke_test.tscn  headless test: godot --headless res://tests/smoke_test.tscn
 ```
 
-Rooms are plain text in `scripts/levels.gd`: `#` wall, `P` player, `E` exit, `g` grunt, `d` dog, `s` gunner, `h` riot shield, `B` boss, `S` boss reinforcement spawn.
+Rooms are plain text in `scripts/levels.gd`: `#` wall, `D` door, `P` player, `E` exit, `X` / `O` furniture (the theme picks what), `L` lamp, `A` alarm panel, `g` grunt, `d` dog, `s` gunner, `h` riot shield, `b` brute, `a` alarm runner, `B` boss, `S` boss reinforcement spawn. Each room also has a `theme`, a tip, and optional `radio` lines and `chapter` card.
 
 Fonts: Audiowide and Chakra Petch, SIL Open Font License (see `fonts/`).

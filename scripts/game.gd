@@ -21,20 +21,20 @@ enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE }
 ## Combo tiers: reaching `at` kills in a chain unlocks the perk for as long
 ## as the chain stays alive.
 const TIERS := [
-	{"at": 2, "name": "DOUBLE", "perk": "Wider pickup", "col": "#00f0ff"},
-	{"at": 3, "name": "TRIPLE", "perk": "Kill-cam", "col": "#39ff88"},
-	{"at": 4, "name": "OVERDRIVE", "perk": "Speed + quick dash", "col": "#ff2e88"},
-	{"at": 5, "name": "RICOCHET", "perk": "Bullet seeks after a wall hit", "col": "#c04dff"},
-	{"at": 6, "name": "MAGNET", "perk": "Bullet flies back to you", "col": "#ffb000"},
+	{"at": 2, "name": "DOUBLE", "perk": "Wider pickup", "col": "#d9d2c0"},
+	{"at": 3, "name": "TRIPLE", "perk": "Kill-cam", "col": "#c9a24a"},
+	{"at": 4, "name": "OVERDRIVE", "perk": "Speed + quick dash", "col": "#e0463c"},
+	{"at": 5, "name": "RICOCHET", "perk": "Bullet seeks after a wall hit", "col": "#e07a2c"},
+	{"at": 6, "name": "MAGNET", "perk": "Bullet flies back to you", "col": "#f0c040"},
 	{"at": 8, "name": "GODLIKE", "perk": "Kills unleash an EMP", "col": "#ffffff"},
 ]
 const COMBO_WINDOW := 3.2
 
 ## Play styles picked on the title screen. Ghost is gentler but pays half.
 const MODES := [
-	{"name": "ASSAULT", "line1": "Full points. Time, blitz and chain bonuses.", "line2": "Guards are sharp. Be fast.", "col": "#ff2e88",
+	{"name": "ASSAULT", "line1": "Full points. Time, blitz and chain bonuses.", "line2": "Guards are sharp. Be fast.", "col": "#e0463c",
 		"mult": 1.0, "detect": 1.0, "hear": 1.0},
-	{"name": "GHOST", "line1": "Guards are slower to notice and hear less.", "line2": "Half points. Unseen bonus stays full.", "col": "#00f0ff",
+	{"name": "GHOST", "line1": "Guards are slower to notice and hear less.", "line2": "Half points. Unseen bonus stays full.", "col": "#8fb3c9",
 		"mult": 0.5, "detect": 0.55, "hear": 0.7},
 ]
 const BLITZ_FRACTION := 0.6   # clear a room this far under par for a blitz bonus
@@ -122,6 +122,11 @@ var combo_t := 0.0
 var combo_pts := 0
 var best_combo := 0
 var parries := 0
+var radio: Array = []          # [speaker, line] pairs for this room's card
+var radio_i := 0
+var radio_c := 0.0             # characters typed of the current line
+var radio_wait := 0.0
+var radio_heard := {}          # rooms whose radio already played this run
 var announce := ""
 var announce_t := 0.0
 var announce_col := Color.WHITE
@@ -322,8 +327,16 @@ func _process(delta: float) -> void:
 	Sfx.set_intensity(clampf((tr - 2) / 3.0, 0.0, 1.0) if state == S.PLAY else 0.0)
 
 	_handle_menu_input()
-	if state == S.INTRO and st > 1.8:
-		set_state(S.PLAY)
+	if state == S.INTRO:
+		if radio_i < radio.size():
+			var line: String = radio[radio_i][1]
+			radio_c += delta * 50.0
+			if radio_c >= line.length():
+				radio_wait += delta
+				if radio_wait > 1.5 + line.length() * 0.02:
+					_next_radio()
+		elif st > 1.8:
+			set_state(S.PLAY)
 	if state == S.PLAY:
 		_update_assist()
 		_update_slabs(delta * ts)
@@ -372,8 +385,17 @@ func _handle_menu_input() -> void:
 				else:
 					start_run()
 		S.INTRO:
-			if go and st > 0.2:
+			if pause and st > 0.2:
+				radio_i = radio.size()
 				set_state(S.PLAY)
+			elif go and st > 0.2:
+				if radio_i < radio.size():
+					if radio_c < String(radio[radio_i][1]).length():
+						radio_c = 999.0
+					else:
+						_next_radio()
+				else:
+					set_state(S.PLAY)
 		S.DEAD:
 			if (go or Input.is_action_just_pressed("restart")) and st > 0.25:
 				restart_level()
@@ -441,6 +463,8 @@ func mode_val(key: String) -> float:
 
 func start_run() -> void:
 	report = {}
+	radio_heard = {}
+	parries = 0
 	best_combo = 0
 	_reset_combo()
 	score = 0
@@ -448,6 +472,16 @@ func start_run() -> void:
 	run_t = 0.0
 	Sfx.start_music()
 	load_level(0)
+
+
+func _next_radio() -> void:
+	radio_i += 1
+	radio_c = 0.0
+	radio_wait = 0.0
+	if radio_i < radio.size():
+		Sfx.play("pick", -14.0)
+	else:
+		set_state(S.PLAY)
 
 
 func restart_level() -> void:
@@ -468,6 +502,11 @@ func load_level(i: int) -> void:
 	move_child(world, 0)
 	rng.seed = 7919 * (i + 1)
 	var data: Dictionary = Levels.DATA[i]
+	radio = [] if radio_heard.has(i) else data.get("radio", [])
+	radio_heard[i] = true
+	radio_i = 0
+	radio_c = 0.0
+	radio_wait = 0.0
 	var rows: Array = data["map"]
 	pal = Art.BOSS_PALETTE if i == Levels.DATA.size() - 1 else Art.PALETTES[i % Art.PALETTES.size()]
 	theme = Themes.get_theme(data.get("theme", ["docks", "club", "tower", "penthouse"][mini(i / 3, 3)]))
@@ -1645,11 +1684,11 @@ func _check_exit() -> void:
 	Sfx.play("exit")
 	if lvl == Levels.DATA.size() - 1:
 		var grade := "C"
-		if run_t < 240.0 and deaths <= 3:
+		if run_t < 450.0 and deaths <= 5:
 			grade = "S"
-		elif run_t < 330.0 and deaths <= 8:
+		elif run_t < 600.0 and deaths <= 12:
 			grade = "A"
-		elif run_t < 450.0:
+		elif run_t < 840.0:
 			grade = "B"
 		var prev := best.duplicate()
 		var is_best := best.is_empty() or score > int(best.get("score", 0))

@@ -15,9 +15,9 @@ const PALETTES := [
 const BOSS_PALETTE := ["#160608", "#1e080b", "#ff2442", "#ffb000", "#2a0b10"]
 
 const BULLET := Color("#ffe27a")
-const CYAN := Color("#00f0ff")
-const PINK := Color("#ff2e88")
-const BLOOD := Color("#e0143c")
+const CYAN := Color("#d6cdb6")      # UI bone white (name kept from the neon days)
+const PINK := Color("#e0463c")      # the one bold red
+const BLOOD := Color("#b8141f")
 const INK := Color("#05030a")
 
 ## Wardrobe per kind: coat, accent, trousers, skin ("p" is the player).

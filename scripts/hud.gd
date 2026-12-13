@@ -42,12 +42,7 @@ func _draw() -> void:
 		Game.S.TITLE:
 			_title(g, t)
 		Game.S.INTRO:
-			draw_rect(Rect2(0, Game.H / 2.0 - 90, Game.W, 170), Color(0, 0, 0, 0.66))
-			_center("ROOM %d OF %d" % [g.lvl + 1, Levels.DATA.size()], Game.H / 2.0 - 52, 18, Art.CYAN)
-			_center(String(Levels.DATA[g.lvl]["name"]).to_upper(), Game.H / 2.0 + 10, 52, Color.WHITE, Art.TITLE)
-			_center(_hint(g), Game.H / 2.0 + 52, 17, Art.BULLET)
-			if not g.report.is_empty() and g.lvl > 0:
-				_report(g)
+			_intro(g, t)
 		Game.S.DEAD:
 			draw_rect(Rect2(0, Game.H / 2.0 - 70, Game.W, 130), Color(0.23, 0, 0.06, 0.66))
 			_center("DEAD", Game.H / 2.0 + 10, 64, Art.PINK, Art.TITLE)
@@ -148,17 +143,17 @@ func _cross(g: Game) -> void:
 
 
 func _title(g: Game, t: float) -> void:
-	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.03, 0.01, 0.06, 0.78))
+	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.03, 0.028, 0.03, 0.8))
 	for i in 7:
 		var y := fmod(i * 80.0 + t * 30.0, Game.H + 40.0) - 20.0
 		draw_rect(Rect2(0, y, Game.W, 2), Color(Art.CYAN, 0.08))
 	var jit := Vector2(randf_range(-2, 2), 0) if fmod(t, 2.3) < 0.12 else Vector2.ZERO
 	var tp := Vector2(0, 176)
-	draw_string(Art.TITLE, tp + Vector2(-4, 0) + jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.CYAN, 0.75))
-	draw_string(Art.TITLE, tp + Vector2(4, 0) - jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.PINK, 0.75))
+	draw_string(Art.TITLE, tp + Vector2(5, 5), "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(0, 0, 0, 0.6))
+	draw_string(Art.TITLE, tp + Vector2(3, 0) - jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.PINK, 0.85))
 	draw_string(Art.TITLE, tp, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color.WHITE)
 	Art.glow_line(self, Vector2(Game.W / 2.0 - 230, 196), Vector2(Game.W / 2.0 + 230, 196), Art.PINK, 2.0)
-	_center("One round. Fire it. Go get it back. Eight rooms, about five minutes.", 224, 18, Color("#fbe9ff"))
+	_center("They issue you one round. Fire it. Go get it back.   Four chapters, fourteen rooms.", 224, 17, Color("#ece6da"))
 	for i in Game.MODES.size():
 		var m: Dictionary = Game.MODES[i]
 		var sel := i == g.mode
@@ -228,9 +223,53 @@ func _combo(g: Game, t: float) -> void:
 
 
 ## Breakdown of the room just cleared, shown under the next room's intro.
-func _report(g: Game) -> void:
+## Room card: chapter title when one opens, the room, the tip, last room's
+## report, and the radio traffic that sets up the job.
+func _intro(g: Game, t: float) -> void:
+	var data: Dictionary = Levels.DATA[g.lvl]
+	var ch: Dictionary = data.get("chapter", {})
+	var name := String(data["name"]).to_upper()
+	if not ch.is_empty():
+		draw_rect(Rect2(0, 48, Game.W, 164), Color(0, 0, 0, 0.72))
+		draw_line(Vector2(Game.W / 2.0 - 120, 88), Vector2(Game.W / 2.0 + 120, 88), Color(Art.PINK, 0.8), 2.0)
+		_center(String(ch["num"]), 80, 15, Art.PINK)
+		_center(String(ch["title"]), 128, 44, Color.WHITE, Art.TITLE)
+		_center(String(ch["sub"]), 148, 14, Color(1, 1, 1, 0.7))
+		_center("ROOM %d OF %d  ·  %s" % [g.lvl + 1, Levels.DATA.size(), name], 174, 15, Art.CYAN)
+		_center(_hint(g), 200, 14, Art.BULLET)
+	else:
+		draw_rect(Rect2(0, 58, Game.W, 150), Color(0, 0, 0, 0.66))
+		_center("ROOM %d OF %d" % [g.lvl + 1, Levels.DATA.size()], 90, 16, Art.CYAN)
+		_center(name, 142, 48, Color.WHITE, Art.TITLE)
+		_center(_hint(g), 180, 14, Art.BULLET)
+	if not g.report.is_empty() and g.lvl > 0:
+		_report(g, 244.0)
+	if g.radio_i < g.radio.size():
+		_radio(g, t)
+
+
+## Radio box: who's talking, and the line typing out.
+func _radio(g: Game, t: float) -> void:
+	var who: String = g.radio[g.radio_i][0]
+	var line: String = g.radio[g.radio_i][1]
+	var shown := line.substr(0, int(g.radio_c))
+	var r := Rect2(Game.W / 2.0 - 330, Game.H - 146, 660, 80)
+	draw_rect(r, Color(0.03, 0.03, 0.035, 0.88))
+	var col := Color(Levels.SPEAKERS.get(who, "#ffffff"))
+	draw_rect(Rect2(r.position, Vector2(3, r.size.y)), col)
+	# a little signal meter that twitches while the line is coming in
+	for i in 5:
+		var hh := 3.0 + (absf(sin(t * 17.0 + i * 1.7)) * 9.0 if g.radio_c < line.length() else 2.0)
+		draw_rect(Rect2(r.position + Vector2(r.size.x - 50 + i * 7, 22 - hh), Vector2(4, hh)), Color(col, 0.7))
+	_txt(who, r.position + Vector2(16, 22), 14, col)
+	draw_multiline_string(Art.FONT, r.position + Vector2(16, 44), shown, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 32, 16, 3, Color(1, 1, 1, 0.92))
+	var hint := g.btn("Click: next   ·   Esc: skip", "A: next   ·   Start: skip", "Cross: next   ·   Options: skip")
+	_txt(hint, r.position + Vector2(0, r.size.y + 14), 11, Color(1, 1, 1, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x)
+
+
+func _report(g: Game, y0 := -1.0) -> void:
 	var lines: Array = g.report["lines"]
-	var y := Game.H / 2.0 + 98.0
+	var y := y0 if y0 >= 0.0 else Game.H / 2.0 + 98.0
 	var h := 26.0 + lines.size() * 18.0
 	var x0 := Game.W / 2.0 - 170.0
 	draw_rect(Rect2(x0, y - 18, 340, h + 8), Color(0, 0, 0, 0.7))
@@ -249,17 +288,25 @@ func _report(g: Game) -> void:
 
 func _end(g: Game) -> void:
 	var e := g.end_info
-	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.08, 0.02, 0.11, 0.92))
-	_center("CLEAN", 120, 72, Art.CYAN, Art.TITLE)
-	_center(Game.MODES[g.mode]["name"] + " RUN", 150, 16, Color(Game.MODES[g.mode]["col"]))
+	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.035, 0.03, 0.03, 0.94))
+	# epilogue types out first, one line after another
+	var typed := g.st * 42.0
+	for i in Levels.ENDING.size():
+		var ln: String = Levels.ENDING[i]
+		var n := clampi(int(typed), 0, ln.length())
+		typed -= ln.length() + 12.0
+		if n > 0:
+			_center(ln.substr(0, n), 52 + i * 22, 16, Color(1, 1, 1, 0.8))
+	_center("CLEAN", 150, 60, Art.CYAN, Art.TITLE)
+	_center(Game.MODES[g.mode]["name"] + " RUN", 174, 15, Color(Game.MODES[g.mode]["col"]))
 	var grade: String = e["grade"]
-	_center(grade, 250, 110, Color("#ffd23d") if grade == "S" else Art.PINK, Art.TITLE)
-	_center("Score %d   ·   Time %s   ·   Deaths %d   ·   Best chain x%d" % [int(e["score"]), fmt(float(e["time"])), int(e["deaths"]), g.best_combo], 300, 22, Color.WHITE)
+	_center(grade, 268, 100, Color("#e8c25a") if grade == "S" else Art.PINK, Art.TITLE)
+	_center("Score %d   ·   Time %s   ·   Deaths %d   ·   Best chain x%d   ·   Parries %d" % [int(e["score"]), fmt(float(e["time"])), int(e["deaths"]), g.best_combo, g.parries], 312, 20, Color.WHITE)
 	var prev: Dictionary = e["prev"]
 	if e["is_best"]:
 		_center("New best run", 336, 18, Art.BULLET)
 	elif not prev.is_empty():
 		_center("Best run: %d pts · %s" % [int(prev["score"]), fmt(float(prev["time"]))], 336, 18, Art.BULLET)
-	_center("S: under 4:00 with 3 deaths or fewer · A: under 5:30 with 8 or fewer", 372, 15, Color("#c9a9d4"))
+	_center("S: under 7:30 with 5 deaths or fewer · A: under 10:00 with 12 or fewer", 372, 15, Color(1, 1, 1, 0.55))
 	if g.st > 1.2:
 		_center(g.btn("Click or press Enter to run it again", "Press A or Start to run it again", "Press Cross or Options to run it again"), 430, 20, Color.WHITE)
