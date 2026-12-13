@@ -66,13 +66,16 @@ func _physics_process(delta: float) -> void:
 		var off := angle_difference(aim, (tgt.position - position).angle())
 		aim += clampf(off, -0.12, 0.12) * 0.6
 
+	var overdrive := game.perk("OVERDRIVE")
 	if dash_t > 0.0:
 		dash_t -= dt
 		velocity = dash_dir * DASH_SPEED * game.ts
 		if dt > 0.0:
 			ghosts.append({"p": position, "a": aim, "t": 0.18})
 	else:
-		move_vel = move_vel.lerp(mv * SPEED, minf(1.0, dt * 16.0))
+		if overdrive and dt > 0.0 and move_vel.length() > 60.0 and Engine.get_physics_frames() % 3 == 0:
+			ghosts.append({"p": position, "a": aim, "t": 0.14})
+		move_vel = move_vel.lerp(mv * SPEED * (1.15 if overdrive else 1.0), minf(1.0, dt * 16.0))
 		velocity = move_vel * game.ts
 	move_and_slide()
 	dash_cd -= dt
@@ -91,12 +94,13 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("dash") and dash_t <= 0.0 and dash_cd <= 0.0:
 		dash_dir = mv.normalized() if mv.length() > 0.2 else Vector2.from_angle(aim)
 		dash_t = 0.15
-		dash_cd = 0.55
+		dash_cd = 0.3 if overdrive else 0.55
 		Sfx.play("dash")
 	if Input.is_action_just_pressed("melee") and melee_cd <= 0.0 and game.st > 0.12:
 		start_melee()
 	var b := game.bullet
-	if not has and b and not b.flying and position.distance_to(b.position) < 24.0:
+	var reach := 40.0 if game.perk("DOUBLE") else 24.0
+	if not has and b and not b.flying and position.distance_to(b.position) < reach:
 		game.pickup()
 
 

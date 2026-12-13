@@ -93,6 +93,7 @@ func _bar(g: Game, t: float) -> void:
 		var w := Art.FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 30.0
 		draw_rect(Rect2(Game.W / 2.0 - w / 2.0, Game.H - 82, w, 28), Color(0, 0, 0, 0.7 * al))
 		_txt(hint, Vector2(0, Game.H - 63), 15, Color(1, 1, 1, al), HORIZONTAL_ALIGNMENT_CENTER, Game.W)
+	_combo(g, t)
 	if g.cleared and g.state == Game.S.PLAY:
 		var c := Art.CYAN if sin(t * 8.0) > 0.0 else Color.WHITE
 		_center("ROOM CLEAR · REACH THE EXIT" if has else "ROOM CLEAR · PICK UP YOUR BULLET", 50, 16, c)
@@ -133,13 +134,47 @@ func _title(g: Game, t: float) -> void:
 		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 424, 22, Art.BULLET, Art.TITLE)
 
 
+## Right-side chain meter: grows, shakes and recolours as tiers stack up.
+func _combo(g: Game, t: float) -> void:
+	if g.announce_t > 0.0:
+		var k := g.announce_t / 1.1
+		var sz := int(30 + 14 * k)
+		var j := Vector2(randf_range(-3, 3), randf_range(-3, 3)) * k
+		var c := Color(g.announce_col, minf(1.0, g.announce_t * 2.5))
+		draw_rect(Rect2(0, 96 - sz, Game.W, sz + 34), Color(0, 0, 0, 0.35 * k))
+		_txt(g.announce.get_slice(" · ", 0), Vector2(0, 96) + j, sz, c, HORIZONTAL_ALIGNMENT_CENTER, Game.W, Art.TITLE)
+		_txt(g.announce.get_slice(" · ", 1).to_upper(), Vector2(0, 120), 15, c, HORIZONTAL_ALIGNMENT_CENTER, Game.W)
+	if g.combo < 2:
+		return
+	var tr := g.tier()
+	var col := Color.WHITE if tr == 0 else Color(Game.TIERS[tr - 1]["col"])
+	if tr >= 6:
+		col = Color.from_hsv(fmod(t * 1.5, 1.0), 0.6, 1.0)
+	var x := Game.W - 16.0
+	var y := 92.0
+	var jit := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * tr * 0.6
+	var size := 34 + tr * 5
+	_txt("x%d" % g.combo, Vector2(0, y) + jit, size, col, HORIZONTAL_ALIGNMENT_RIGHT, x, Art.TITLE)
+	var name: String = Game.TIERS[tr - 1]["name"] if tr > 0 else "CHAIN"
+	_txt(name, Vector2(0, y + 20), 14, col, HORIZONTAL_ALIGNMENT_RIGHT, x)
+	var k := clampf(g.combo_t / Game.COMBO_WINDOW, 0.0, 1.0)
+	var w := 130.0
+	draw_rect(Rect2(x - w, y + 28, w, 5), Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(x - w * k, y + 28, w * k, 5), col if k > 0.3 or sin(t * 20.0) > 0.0 else Art.PINK)
+	_txt("%d pts" % g.combo_pts, Vector2(0, y + 48), 13, Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_RIGHT, x)
+	# next tier preview
+	if tr < Game.TIERS.size():
+		var nt: Dictionary = Game.TIERS[tr]
+		_txt("%d more: %s" % [int(nt["at"]) - g.combo, String(nt["perk"]).to_lower()], Vector2(0, y + 64), 12, Color(1, 1, 1, 0.5), HORIZONTAL_ALIGNMENT_RIGHT, x)
+
+
 func _end(g: Game) -> void:
 	var e := g.end_info
 	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.08, 0.02, 0.11, 0.92))
 	_center("CLEAN", 120, 72, Art.CYAN, Art.TITLE)
 	var grade: String = e["grade"]
 	_center(grade, 250, 110, Color("#ffd23d") if grade == "S" else Art.PINK, Art.TITLE)
-	_center("Score %d   ·   Time %s   ·   Deaths %d" % [int(e["score"]), fmt(float(e["time"])), int(e["deaths"])], 300, 22, Color.WHITE)
+	_center("Score %d   ·   Time %s   ·   Deaths %d   ·   Best chain x%d" % [int(e["score"]), fmt(float(e["time"])), int(e["deaths"]), g.best_combo], 300, 22, Color.WHITE)
 	var prev: Dictionary = e["prev"]
 	if e["is_best"]:
 		_center("New best run", 336, 18, Art.BULLET)

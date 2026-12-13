@@ -10,10 +10,13 @@ var hit := {}
 var trail: Array = []
 var spin := 0.0
 var gvel := Vector2.ZERO
+var bounced := false
+var ground_t := 0.0
 
 
 func ground(p: Vector2, gv: Vector2) -> void:
 	flying = false
+	ground_t = 0.0
 	position = p
 	gvel = gv
 	trail.clear()
@@ -25,6 +28,12 @@ func _physics_process(delta: float) -> void:
 	var dt := delta * game.ts
 	spin += dt * 14.0
 	if not flying:
+		ground_t += dt
+		# MAGNET perk: the round flies home on its own
+		if game.perk("MAGNET") and ground_t > 0.25 and game.player.alive:
+			var to := game.player.position - position
+			position += to.normalized() * minf(to.length(), 520.0 * dt)
+			return
 		if gvel.length() > 3.0:
 			var np := position + gvel * dt
 			if game.is_wall(np):
@@ -47,6 +56,23 @@ func _physics_process(delta: float) -> void:
 			game.burst(position, Art.BULLET, 10, 220.0, 0.25, 2.0)
 			Sfx.play("clank")
 			var impact := position
+			# RICOCHET perk: bounce once toward the nearest enemy in sight
+			if game.perk("RICOCHET") and not bounced:
+				var best: Enemy = null
+				var bd := 520.0
+				for e in game.enemies:
+					if is_instance_valid(e) and not hit.has(e):
+						var d := position.distance_to(e.position)
+						if d < bd and game.los(position - u * 4.0, e.position):
+							bd = d
+							best = e
+				if best:
+					bounced = true
+					vel = (best.position - position).normalized() * spd
+					position -= u * 4.0
+					Sfx.play("ricochet")
+					game.noise(impact, Game.IMPACT_TILES, false)
+					return
 			var rest := position - u * 8.0
 			if game.is_wall(rest):
 				rest = position
@@ -70,7 +96,5 @@ func _physics_process(delta: float) -> void:
 				game.boss_hit(e, u, self)
 				return
 			kills += 1
-			var pts := 100 * int(pow(2, kills - 1))
-			game.score += pts
-			game.pop(e.position + Vector2(0, -20), ("+%d  x%d" % [pts, kills]) if kills > 1 else "+%d" % pts, Art.CYAN if kills > 1 else Color.WHITE)
+			game.register_kill(e.position, 100 * kills, "PIERCE" if kills > 1 else "SHOT")
 			game.kill(e, u.angle())

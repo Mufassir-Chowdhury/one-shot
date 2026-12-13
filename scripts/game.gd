@@ -17,6 +17,18 @@ const ISO_ORIGIN := Vector2(340, 98)
 
 enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE }
 
+## Combo tiers: reaching `at` kills in a chain unlocks the perk for as long
+## as the chain stays alive.
+const TIERS := [
+	{"at": 2, "name": "DOUBLE", "perk": "Wider pickup", "col": "#00f0ff"},
+	{"at": 3, "name": "TRIPLE", "perk": "Kill-cam", "col": "#39ff88"},
+	{"at": 4, "name": "OVERDRIVE", "perk": "Speed + quick dash", "col": "#ff2e88"},
+	{"at": 5, "name": "RICOCHET", "perk": "Bullet seeks after a wall hit", "col": "#c04dff"},
+	{"at": 6, "name": "MAGNET", "perk": "Bullet flies back to you", "col": "#ffb000"},
+	{"at": 8, "name": "GODLIKE", "perk": "Kills unleash an EMP", "col": "#ffffff"},
+]
+const COMBO_WINDOW := 3.2
+
 var state: int = S.TITLE
 var st := 0.0
 var lvl := 0
@@ -65,6 +77,13 @@ var rng := RandomNumberGenerator.new()
 var cam: Camera2D
 var hud: Hud
 var assist_target: Enemy = null
+var combo := 0
+var combo_t := 0.0
+var combo_pts := 0
+var best_combo := 0
+var announce := ""
+var announce_t := 0.0
+var announce_col := Color.WHITE
 
 
 func _ready() -> void:
@@ -237,7 +256,15 @@ func _process(delta: float) -> void:
 	for n in ripples:
 		n["t"] += delta * 1.4
 	ripples = ripples.filter(func(n): return n["t"] < 1.0)
-	post.set_shader_parameter("aberration", 1.0 + shake * 0.35 + flash * 3.0)
+	announce_t = maxf(0.0, announce_t - delta)
+	if state == S.PLAY and combo > 0:
+		combo_t -= delta * maxf(ts, 0.35)
+		if combo_t <= 0.0:
+			_end_combo()
+	var tr := tier()
+	post.set_shader_parameter("aberration", 1.0 + shake * 0.35 + flash * 3.0 + tr * 0.35 + (announce_t * 4.0 if announce_t > 0.0 else 0.0))
+	post.set_shader_parameter("hue_kick", 0.12 * announce_t if tr >= 4 else 0.0)
+	Sfx.set_intensity(clampf((tr - 2) / 3.0, 0.0, 1.0) if state == S.PLAY else 0.0)
 
 	_handle_menu_input()
 	if state == S.INTRO and st > 1.8:
@@ -297,6 +324,8 @@ func _handle_menu_input() -> void:
 
 
 func start_run() -> void:
+	best_combo = 0
+	_reset_combo()
 	score = 0
 	deaths = 0
 	run_t = 0.0
@@ -305,6 +334,7 @@ func start_run() -> void:
 
 
 func restart_level() -> void:
+	_reset_combo()
 	load_level(lvl)
 	set_state(S.PLAY)
 
@@ -683,9 +713,8 @@ func melee_strike(e: Enemy, dir: float) -> void:
 		pts = 250
 		label = "SILENT"
 		quiet = true
-	score += pts
-	pop(e.position + Vector2(0, -12), "%s +%d" % [label, pts], Art.PINK)
 	Sfx.play("slash")
+	register_kill(e.position, pts, label)
 	kill(e, dir, quiet)
 
 
@@ -697,6 +726,77 @@ func _blocked(e: Enemy, dir: float) -> void:
 	pop(e.position + Vector2(0, -16), "BLOCKED", Color("#9fd2ff"))
 	player.recoil(dir)
 	noise(e.position, 3.0, false)
+
+
+# ---------------------------------------------------------------- combo
+
+## Number of tiers currently unlocked (0..TIERS.size()).
+func tier() -> int:
+	var n := 0
+	for t in TIERS:
+		if combo >= int(t["at"]):
+			n += 1
+	return n
+
+
+func perk(tier_name: String) -> bool:
+	for t in TIERS:
+		if t["name"] == tier_name:
+			return combo >= int(t["at"])
+	return false
+
+
+## Every kill goes through here: grows the chain, multiplies the points,
+## and fires the effects of the tier you're on.
+func register_kill(pos: Vector2, base: int, label: String) -> void:
+	var before := tier()
+	combo += 1
+	combo_t = maxf(COMBO_WINDOW - 0.08 * combo, 2.0)
+	best_combo = maxi(best_combo, combo)
+	var pts := base * combo
+	score += pts
+	combo_pts += pts
+	var tr := tier()
+	var col := Color.WHITE if tr == 0 else Color(TIERS[tr - 1]["col"])
+	var txt := "%s +%d" % [label, pts] if combo < 2 else "%s +%d  x%d" % [label, pts, combo]
+	pops.append({"p": pos, "text": txt, "c": col, "t": 0.0, "size": 15 + mini(tr, 6) * 2})
+	if tr > before:
+		var t: Dictionary = TIERS[tr - 1]
+		announce = "%s · %s" % [t["name"], t["perk"]]
+		announce_t = 1.1
+		announce_col = Color(t["col"])
+		Sfx.play("tier")
+		rumble(0.4, 0.4, 0.2)
+	if perk("TRIPLE"):
+		slow = maxf(slow, 0.18 + 0.04 * tr)
+		flash = maxf(flash, 0.25)
+	if perk("GODLIKE"):
+		_emp(pos)
+
+
+func _emp(pos: Vector2) -> void:
+	ripples.append({"p": pos, "r": 130.0, "t": 0.0, "c": Color.WHITE})
+	burst(pos, Color.WHITE, 24, 380.0, 0.4, 2.5)
+	Sfx.play("emp")
+	for e in enemies:
+		if not is_instance_valid(e) or e.stun > 0.0:
+			continue
+		if e.position.distance_to(pos) < 130.0:
+			e.stun = 0.7 if e.kind == "B" else 1.6
+			e.knock = (e.position - pos).normalized() * 300.0
+			e.aim_t = 0.0
+
+
+func _end_combo() -> void:
+	if combo >= 2:
+		pops.append({"p": player.position, "text": "CHAIN x%d · %d" % [combo, combo_pts], "c": Color("#ffd23d"), "t": 0.0, "size": 18})
+	_reset_combo()
+
+
+func _reset_combo() -> void:
+	combo = 0
+	combo_t = 0.0
+	combo_pts = 0
 
 
 func kill(e: Enemy, dir: float, quiet := false) -> void:
@@ -739,9 +839,8 @@ func _boss_damage(e: Enemy, u: Vector2) -> void:
 	burst(e.position, Art.BLOOD, 22, 300.0, 0.5, 3.0)
 	decals.splat(e.position, u.angle(), 10)
 	if e.hp <= 0:
+		register_kill(e.position, 1500, "BOSS DOWN")
 		kill(e, u.angle())
-		score += 1500
-		pop(e.position + Vector2(0, -30), "+1500", Color("#ffd23d"))
 	else:
 		pop(e.position + Vector2(0, -36), "%d LEFT" % e.hp, Color("#ffd23d"))
 		var pts := spawns.duplicate()
@@ -773,6 +872,7 @@ func on_knockdown(e: Enemy) -> void:
 func player_die() -> void:
 	if not player.alive:
 		return
+	_reset_combo()
 	player.alive = false
 	var pc := Body.new()
 	pc.game = self

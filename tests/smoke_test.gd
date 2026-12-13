@@ -6,6 +6,8 @@ extends Node
 ##      and a guard out of earshot keeps standing watch
 ##   1b. melee: silent takedown from behind, shield blocks from the front,
 ##       a knocked-down guard can be executed
+##   1c. combos: tiers unlock perks, ricochet seeks a guard, magnet
+##       returns the round, and the chain lapses when its timer runs out
 ##   2. a gunner who sees the player hunts and kills them
 ##   3. every room loads and the run reaches the results screen
 
@@ -13,6 +15,7 @@ var game: Game
 var f := 0          # physics frames
 var step := 20
 var mark := 0
+var mark_n := 0
 var last_lvl := -1
 var failures: Array = []
 
@@ -68,6 +71,8 @@ func _physics_process(_delta: float) -> void:
 				step = 30
 		30:
 			_melee_flow()
+		32:
+			_combo_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -159,6 +164,58 @@ func _melee_flow() -> void:
 		game.player.start_melee()
 	elif k == 75:
 		_expect(game.enemies.filter(func(e): return e.kind == "h").size() == 1, "knocked-down shield can be executed")
+		mark = f
+		step = 32
+
+
+func _combo_flow() -> void:
+	var k := f - mark
+	if k == 2:
+		game.load_level(1)
+		game.set_state(Game.S.PLAY)
+		game.st = 1.0
+		game.aim_assist = false
+		game._reset_combo()
+		game.score = 0
+		for i in 3:
+			game.register_kill(game.player.position, 100, "TEST")
+		_expect(game.tier() == 2 and game.perk("TRIPLE") and not game.perk("OVERDRIVE"), "three kills unlock DOUBLE and TRIPLE")
+		_expect(game.score == 100 + 200 + 300, "chain multiplies points")
+		# set up a ricochet: stand between a guard and a wall, shoot the wall
+		game.combo = 5
+		game.combo_t = 30.0
+		var ok := false
+		for e in game.enemies:
+			for d in 16:
+				var dir := Vector2.from_angle(d * TAU / 16.0)
+				var dist := 0.0
+				while dist < 320.0 and not game.is_wall(e.position + dir * (dist + 8.0)):
+					dist += 8.0
+				if dist >= 90.0 and dist < 320.0:
+					game.player.position = e.position + dir * 50.0
+					game.player.aim = dir.angle()
+					ok = true
+					break
+			if ok:
+				break
+		_expect(ok, "found a ricochet setup")
+		mark = f - 2
+		mark_n = game.enemies.size()
+		game.assist_target = null
+		game.fire()
+	elif k == 40:
+		print("ricochet: enemies %d -> %d, bounced=%s" % [mark_n, game.enemies.size(), game.bullet.bounced])
+		_expect(game.bullet.bounced and game.enemies.size() < mark_n, "RICOCHET bullet turns back into a guard")
+		game.combo = 6
+		game.combo_t = 30.0
+		for e in game.enemies:
+			e.stun = 10.0                       # keep them out of the magnet check
+	elif k == 140:
+		print("magnet: state=%s alive=%s has=%s bullet=%s" % [Game.S.keys()[game.state], game.player.alive, game.player.has, str(game.bullet.flying) + " " + str(game.bullet.position.distance_to(game.player.position)) if is_instance_valid(game.bullet) else "none"])
+		_expect(game.player.has, "MAGNET returns the round to the player")
+		game.combo_t = 0.05
+	elif k == 150:
+		_expect(game.combo == 0 and game.tier() == 0, "chain lapses when the timer runs out")
 		mark = f
 		step = 31
 

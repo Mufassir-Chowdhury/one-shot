@@ -9,6 +9,8 @@ var sounds := {}
 var pool: Array = []
 var pool_i := 0
 var music: AudioStreamPlayer
+var music2: AudioStreamPlayer       # combo intensity layer, kept in sync
+var intensity := 0.0
 var music_on := true
 var music_bus := 0
 var buf := PackedFloat32Array()
@@ -32,6 +34,10 @@ func _ready() -> void:
 	music.bus = "Music"
 	music.volume_db = -9.0
 	add_child(music)
+	music2 = AudioStreamPlayer.new()
+	music2.bus = "Music"
+	music2.volume_db = -80.0
+	add_child(music2)
 	_build_sfx()
 	_build_music.call_deferred()
 
@@ -50,14 +56,23 @@ func play(sound: String, vol_db := 0.0) -> void:
 func start_music() -> void:
 	if music_on and music.stream and not music.playing:
 		music.play()
+		music2.play()
 
 
 func toggle_music() -> void:
 	music_on = not music_on
 	if music_on:
 		music.play()
+		music2.play()
 	else:
 		music.stop()
+		music2.stop()
+
+
+## 0..1: fades in the combo layer.
+func set_intensity(v: float) -> void:
+	intensity = move_toward(intensity, v, 0.05)
+	music2.volume_db = lerpf(-60.0, -8.0, intensity) if intensity > 0.01 else -80.0
 
 
 func set_muffled(m: bool) -> void:
@@ -153,6 +168,13 @@ func _build_sfx() -> void:
 	_new(0.45); _tone(0, 0.4, 70, 35, 0.6, 2); _noise(0, 0.3, 1.6, 500); sounds["boss"] = _wav()
 	_new(0.2); _tone(0, 0.15, 500, 760, 0.18, 3); sounds["huh"] = _wav()
 	_new(0.2); _tone(0, 0.06, 1100, 1100, 0.16, 1); _tone(0.07, 0.08, 1500, 1500, 0.16, 1); sounds["alert"] = _wav()
+	_new(0.6)
+	for i in 5:
+		var f: float = [440.0, 554.0, 659.0, 880.0, 1109.0][i]
+		_tone(i * 0.05, 0.25, f, f * 1.01, 0.14, 2)
+	sounds["tier"] = _wav()
+	_new(0.6); _tone(0, 0.5, 1800, 60, 0.3, 2); _noise(0, 0.4, 1.4, 3000, true); sounds["emp"] = _wav()
+	_new(0.2); _tone(0, 0.12, 2600, 1400, 0.3, 3); _noise(0, 0.04, 0.5, 6000, true); sounds["ricochet"] = _wav()
 
 
 func _build_music() -> void:
@@ -175,5 +197,17 @@ func _build_music() -> void:
 		if s16 == 0 or s16 == 10:
 			_tone(t, 0.22, f * 4.0, f * 4.0, 0.05, 1)
 	music.stream = _wav(true)
+	# intensity layer: driving 16th-note arpeggio over the same four bars
+	_new(64 * step)
+	for s in 64:
+		var bar := s / 16
+		var root: int = [57, 57, 55, 53][bar]
+		var arp: int = [0, 7, 12, 15, 12, 7, 3, 7][s % 8]
+		var f := 440.0 * pow(2.0, (root + arp - 69) / 12.0)
+		_tone(s * step, step * 0.9, f, f, 0.09, 1)
+		if s % 4 == 2:
+			_noise(s * step, 0.05, 0.35, 6000, true)
+	music2.stream = _wav(true)
 	if music_on and get_tree().current_scene and get_tree().current_scene.get("state") != 0:
 		music.play()
+		music2.play()

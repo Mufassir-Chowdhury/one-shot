@@ -56,6 +56,25 @@ A short, wide swing that reaches just past arm's length. With aim assist on, it 
 
 Dash then melee is the main close-range combo.
 
+## Combos
+
+Every kill within about three seconds of the last one adds to the chain, and
+each kill is worth its base points times the chain length. The window gets a
+little shorter as the chain grows. Longer chains unlock perks that last until
+the chain breaks:
+
+| Chain | Tier | What you get |
+|---|---|---|
+| x2 | DOUBLE | Wider pickup radius for your bullet |
+| x3 | TRIPLE | Kill-cam: every kill slows time for a moment |
+| x4 | OVERDRIVE | Faster movement, quicker dash, afterimage trail |
+| x5 | RICOCHET | A bullet that hits a wall bounces once toward the nearest guard in sight |
+| x6 | MAGNET | A dropped bullet flies back to you |
+| x8 | GODLIKE | Every kill sets off an EMP that stuns and knocks back nearby guards |
+
+The screen, colour and music react too: aberration and hue shift grow with
+the tier, and a second music layer fades in from OVERDRIVE up.
+
 ## How the guards think
 
 Guards don't share a hive mind. Each one moves between these states:
