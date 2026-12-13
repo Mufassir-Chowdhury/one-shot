@@ -46,6 +46,8 @@ func _draw() -> void:
 			_center("ROOM %d OF %d" % [g.lvl + 1, Levels.DATA.size()], Game.H / 2.0 - 52, 18, Art.CYAN)
 			_center(String(Levels.DATA[g.lvl]["name"]).to_upper(), Game.H / 2.0 + 10, 52, Color.WHITE, Art.TITLE)
 			_center(_hint(g), Game.H / 2.0 + 52, 17, Art.BULLET)
+			if not g.report.is_empty() and g.lvl > 0:
+				_report(g)
 		Game.S.DEAD:
 			draw_rect(Rect2(0, Game.H / 2.0 - 70, Game.W, 130), Color(0.23, 0, 0.06, 0.66))
 			_center("DEAD", Game.H / 2.0 + 10, 64, Art.PINK, Art.TITLE)
@@ -71,6 +73,21 @@ func _bar(g: Game, t: float) -> void:
 	_txt("%d/%d  %s" % [g.lvl + 1, Levels.DATA.size(), name], Vector2(10, 19), 15, Color.WHITE)
 	_txt("SCORE %d" % g.score, Vector2(0, 19), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, Game.W)
 	_txt("%s   DEATHS %d" % [fmt(g.run_t), g.deaths], Vector2(0, 19), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 10)
+	# par clock: the time bonus drains while this counts down
+	var par: float = Levels.DATA[g.lvl]["par"]
+	var left := par - g.lvl_t
+	var mc := Color(Game.MODES[g.mode]["col"])
+	_txt(Game.MODES[g.mode]["name"], Vector2(10, 44), 12, mc)
+	var blitz := g.lvl_t < par * Game.BLITZ_FRACTION
+	var pc := Art.BULLET if blitz else (Art.CYAN if left > 0.0 else Color(Art.PINK, 0.8))
+	var label := ("BLITZ %.1f" % (par * Game.BLITZ_FRACTION - g.lvl_t)) if blitz else ("PAR %.1f" % left if left > 0.0 else "OVER PAR")
+	_txt(label, Vector2(80, 44), 12, pc)
+	var pw := 120.0
+	draw_rect(Rect2(160, 36, pw, 4), Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(160, 36, pw * clampf(left / par, 0.0, 1.0), 4), pc)
+	draw_line(Vector2(160 + pw * (1.0 - Game.BLITZ_FRACTION), 34), Vector2(160 + pw * (1.0 - Game.BLITZ_FRACTION), 42), Color(1, 1, 1, 0.6), 1.0)
+	if not g.spotted and g.state == Game.S.PLAY:
+		_txt("UNSEEN", Vector2(290, 44), 12, Color(1, 1, 1, 0.55))
 
 	var has := g.player.has
 	var y := Game.H - 40.0
@@ -124,14 +141,27 @@ func _title(g: Game, t: float) -> void:
 	draw_string(Art.TITLE, tp + Vector2(4, 0) - jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.PINK, 0.75))
 	draw_string(Art.TITLE, tp, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color.WHITE)
 	Art.glow_line(self, Vector2(Game.W / 2.0 - 230, 196), Vector2(Game.W / 2.0 + 230, 196), Art.PINK, 2.0)
-	_center("One round. Fire it. Go get it back. Eight rooms, about five minutes.", 228, 19, Color("#fbe9ff"))
+	_center("One round. Fire it. Go get it back. Eight rooms, about five minutes.", 224, 18, Color("#fbe9ff"))
+	for i in Game.MODES.size():
+		var m: Dictionary = Game.MODES[i]
+		var sel := i == g.mode
+		var r := Rect2(Game.W / 2.0 - 290 + i * 300, 244, 280, 70)
+		var c := Color(m["col"])
+		draw_rect(r, Color(c, 0.16 if sel else 0.04))
+		draw_rect(r, Color(c, 1.0 if sel else 0.3), false, 2.0 if sel else 1.0)
+		if sel:
+			Art.glow_line(self, r.position + Vector2(0, r.size.y), r.end, c, 2.0)
+		_txt(m["name"], r.position + Vector2(14, 26), 22, c if sel else Color(c, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, Art.TITLE)
+		_txt(m["line1"], r.position + Vector2(14, 46), 12, Color(1, 1, 1, 0.85 if sel else 0.45))
+		_txt(m["line2"], r.position + Vector2(14, 62), 12, Color(1, 1, 1, 0.85 if sel else 0.45))
+	_center(g.btn("A / D or click to choose a style", "Left / right to choose a style", "Left / right to choose a style"), 332, 12, Color(1, 1, 1, 0.55))
 	if not g.best.is_empty():
-		_center("Best: %d pts · %s · %d deaths" % [int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"])], 258, 16, Art.CYAN)
-	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · Space/Shift dash · R restart · Tab aim assist · Esc pause", 306, 13, Color(1, 1, 1, 0.75))
-	_center("Controller:  left stick move · right stick aim · RT/RB fire · X melee · A/LB dash · Y restart · Start pause · Back aim assist", 328, 13, Color(1, 1, 1, 0.75))
-	_center("Guards only hear what's close. Strike from behind and nobody hears a thing.", 356, 14, Color(1, 1, 1, 0.75))
+		_center("Best %s: %d pts · %s · %d deaths · chain x%d" % [Game.MODES[g.mode]["name"], int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"]), int(g.best.get("chain", 0))], 356, 15, Art.CYAN)
+	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · Space/Shift dash · R restart · Tab aim assist · Esc pause", 384, 12, Color(1, 1, 1, 0.7))
+	_center("Controller:  left stick move · right stick aim · RT/RB fire · X melee · A/LB dash · Y restart · Start pause · Back aim assist", 402, 12, Color(1, 1, 1, 0.7))
+	_center("Beat par for a time bonus, blitz under the line for more, chain kills across rooms.", 424, 13, Color(1, 1, 1, 0.75))
 	if sin(t * 5.0) > -0.3:
-		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 424, 22, Art.BULLET, Art.TITLE)
+		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 470, 22, Art.BULLET, Art.TITLE)
 
 
 ## Right-side chain meter: grows, shakes and recolours as tiers stack up.
@@ -168,10 +198,31 @@ func _combo(g: Game, t: float) -> void:
 		_txt("%d more: %s" % [int(nt["at"]) - g.combo, String(nt["perk"]).to_lower()], Vector2(0, y + 64), 12, Color(1, 1, 1, 0.5), HORIZONTAL_ALIGNMENT_RIGHT, x)
 
 
+## Breakdown of the room just cleared, shown under the next room's intro.
+func _report(g: Game) -> void:
+	var lines: Array = g.report["lines"]
+	var y := Game.H / 2.0 + 98.0
+	var h := 26.0 + lines.size() * 18.0
+	var x0 := Game.W / 2.0 - 170.0
+	draw_rect(Rect2(x0, y - 18, 340, h + 8), Color(0, 0, 0, 0.7))
+	draw_rect(Rect2(x0, y - 18, 340, h + 8), Color(Art.CYAN, 0.4), false, 1.0)
+	_txt(String(g.report["name"]) + " CLEARED", Vector2(x0 + 12, y), 13, Art.CYAN)
+	_txt("+%d" % int(g.report["total"]), Vector2(x0, y), 13, Art.BULLET, HORIZONTAL_ALIGNMENT_RIGHT, 328)
+	for i in lines.size():
+		var ln: Array = lines[i]
+		var ly := y + 20 + i * 18
+		var lbl := String(ln[0])
+		var hot: bool = lbl == "BLITZ" or lbl == "UNSEEN" or lbl.begins_with("CHAIN")
+		_txt(ln[0], Vector2(x0 + 12, ly), 13, Art.BULLET if hot else Color(1, 1, 1, 0.8))
+		if int(ln[1]) >= 0:
+			_txt("+%d" % int(ln[1]), Vector2(x0, ly), 13, Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_RIGHT, 328)
+
+
 func _end(g: Game) -> void:
 	var e := g.end_info
 	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.08, 0.02, 0.11, 0.92))
 	_center("CLEAN", 120, 72, Art.CYAN, Art.TITLE)
+	_center(Game.MODES[g.mode]["name"] + " RUN", 150, 16, Color(Game.MODES[g.mode]["col"]))
 	var grade: String = e["grade"]
 	_center(grade, 250, 110, Color("#ffd23d") if grade == "S" else Art.PINK, Art.TITLE)
 	_center("Score %d   ·   Time %s   ·   Deaths %d   ·   Best chain x%d" % [int(e["score"]), fmt(float(e["time"])), int(e["deaths"]), g.best_combo], 300, 22, Color.WHITE)

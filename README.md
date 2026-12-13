@@ -56,6 +56,29 @@ A short, wide swing that reaches just past arm's length. With aim assist on, it 
 
 Dash then melee is the main close-range combo.
 
+## Play styles and scoring
+
+Pick a style on the title screen (A / D, the left stick or the d-pad, or click
+a card). Best scores are kept separately for each style.
+
+| Style | Guards | Points |
+|---|---|---|
+| ASSAULT (default) | Normal sight and hearing | Full |
+| GHOST | Notice you about 45% more slowly and hear 30% less | Half (the Unseen bonus stays full) |
+
+Speed pays the most in both styles. Each room has a par time, shown as a
+draining bar under the top bar.
+
+| Bonus | How to earn it |
+|---|---|
+| Time | 40 points for every second under par |
+| Blitz | +400 for clearing a room in under 60% of par (the tick on the bar) |
+| Unseen | +250 if no guard ever went to full alert in the room |
+| Chain carry | Reach the exit with a combo alive and it carries into the next room |
+
+When you leave a room, the next room's intro shows a breakdown of the room you
+just cleared.
+
 ## Combos
 
 Every kill within about three seconds of the last one adds to the chain, and

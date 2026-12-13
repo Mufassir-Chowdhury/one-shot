@@ -99,7 +99,7 @@ func hear(pos: Vector2, radius_tiles: float, gunshot: bool) -> void:
 		last_seen = game.player.position
 		enter_chase(true)
 		return
-	var rad := radius_tiles * hear_mult
+	var rad := radius_tiles * hear_mult * game.mode_val("hear")
 	if dist > rad * Game.T * 1.5:
 		return
 	if game.path_len(position, pos) <= rad:
@@ -124,6 +124,8 @@ func enter_chase(call_out: bool) -> void:
 		return
 	st = St.CHASE
 	awareness = 1.0
+	if kind != "B":
+		game.spotted = true
 	react = 0.15 if kind == "d" else 0.3
 	lose_t = 0.0
 	path_goal = Vector2.INF
@@ -215,7 +217,7 @@ func _perceive(dt: float, d: float) -> void:
 			var rate := lerpf(2.8, 0.6, clampf(d / VIEW, 0.0, 1.0))
 			if st == St.INVESTIGATE or st == St.SEARCH:
 				rate *= 1.8
-			awareness += rate * dt
+			awareness += rate * game.mode_val("detect") * dt
 			a = rotate_toward(a, (last_seen - position).angle(), 2.5 * dt)
 			if awareness >= 1.0:
 				enter_chase(true)

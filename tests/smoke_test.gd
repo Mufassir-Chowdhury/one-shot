@@ -8,6 +8,8 @@ extends Node
 ##       a knocked-down guard can be executed
 ##   1c. combos: tiers unlock perks, ricochet seeks a guard, magnet
 ##       returns the round, and the chain lapses when its timer runs out
+##   1d. ghost mode halves points and slows detection; a fast, unseen
+##       room earns blitz and unseen bonuses and the chain carries over
 ##   2. a gunner who sees the player hunts and kills them
 ##   3. every room loads and the run reaches the results screen
 
@@ -16,6 +18,7 @@ var f := 0          # physics frames
 var step := 20
 var mark := 0
 var mark_n := 0
+var ghost_aw := 0.0
 var last_lvl := -1
 var failures: Array = []
 
@@ -73,6 +76,8 @@ func _physics_process(_delta: float) -> void:
 			_melee_flow()
 		32:
 			_combo_flow()
+		33:
+			_mode_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -216,6 +221,57 @@ func _combo_flow() -> void:
 		game.combo_t = 0.05
 	elif k == 150:
 		_expect(game.combo == 0 and game.tier() == 0, "chain lapses when the timer runs out")
+		mark = f
+		step = 33
+
+
+func _mode_flow() -> void:
+	var k := f - mark
+	if k == 2:
+		game.set_mode(1)
+		game.start_run()
+		game.set_state(Game.S.PLAY)
+		game.register_kill(game.player.position, 100, "TEST")
+		_expect(game.score == 50, "ghost mode pays half")
+		var e: Enemy = game.enemies[0]
+		e.st = Enemy.St.IDLE
+		e.awareness = 0.0
+		game.player.position = e.position + Vector2.from_angle(e.a) * 120.0
+	elif k == 32:
+		var e: Enemy = game.enemies[0]
+		ghost_aw = e.awareness
+		print("ghost awareness after 0.5s: %.2f" % ghost_aw)
+		game.set_mode(0)
+		game.start_run()
+		game.set_state(Game.S.PLAY)
+		e = game.enemies[0]
+		e.st = Enemy.St.IDLE
+		e.awareness = 0.0
+		game.player.position = e.position + Vector2.from_angle(e.a) * 120.0
+	elif k == 62:
+		var e: Enemy = game.enemies[0]
+		print("assault awareness after 0.5s: %.2f" % e.awareness)
+		_expect(ghost_aw > 0.0 and ghost_aw < e.awareness * 0.75, "ghost guards notice you more slowly")
+		# fast, unseen exit with a live chain
+		game.load_level(0)
+		game.set_state(Game.S.PLAY)
+		game.spotted = false
+		game.lvl_t = 2.0
+		game.combo = 3
+		game.combo_t = 1.0
+		var before := game.score
+		game._room_report()
+		var labels: Array = game.report["lines"].map(func(l): return String(l[0]))
+		print("room report: ", game.report)
+		_expect("BLITZ" in labels and "UNSEEN" in labels, "fast unseen room earns blitz and unseen")
+		_expect(game.score - before >= Game.BLITZ_BONUS + Game.UNSEEN_BONUS, "bonuses add to the score")
+		_expect(game.combo == 3 and game.combo_t >= 2.5, "chain carries into the next room")
+		game.spotted = true
+		game.lvl_t = 999.0
+		game._room_report()
+		labels = game.report["lines"].map(func(l): return String(l[0]))
+		_expect(not ("BLITZ" in labels or "UNSEEN" in labels), "slow, spotted room earns neither")
+		game._reset_combo()
 		mark = f
 		step = 31
 

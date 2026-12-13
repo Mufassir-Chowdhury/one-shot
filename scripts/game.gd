@@ -29,6 +29,24 @@ const TIERS := [
 ]
 const COMBO_WINDOW := 3.2
 
+## Play styles picked on the title screen. Ghost is gentler but pays half.
+const MODES := [
+	{"name": "ASSAULT", "line1": "Full points. Time, blitz and chain bonuses.", "line2": "Guards are sharp. Be fast.", "col": "#ff2e88",
+		"mult": 1.0, "detect": 1.0, "hear": 1.0},
+	{"name": "GHOST", "line1": "Guards are slower to notice and hear less.", "line2": "Half points. Unseen bonus stays full.", "col": "#00f0ff",
+		"mult": 0.5, "detect": 0.55, "hear": 0.7},
+]
+const BLITZ_FRACTION := 0.6   # clear a room this far under par for a blitz bonus
+const BLITZ_BONUS := 400
+const UNSEEN_BONUS := 250
+const TIME_BONUS_PER_S := 40.0
+
+var mode := 0
+var bests := {}
+var spotted := false          # any guard went to full alert this room
+var room_kill_pts := 0
+var report := {}              # breakdown of the room just cleared
+
 var state: int = S.TITLE
 var st := 0.0
 var lvl := 0
@@ -289,6 +307,13 @@ func _handle_menu_input() -> void:
 	var pause := Input.is_action_just_pressed("pause")
 	match state:
 		S.TITLE:
+			if Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("move_right"):
+				set_mode(1 - mode)
+				Sfx.play("swing")
+			if Input.is_action_just_pressed("fire") and not using_pad:
+				var mp := get_viewport().get_mouse_position()
+				if mp.y > 240.0 and mp.y < 320.0 and absf(mp.x - W / 2.0) < 300.0:
+					set_mode(0 if mp.x < W / 2.0 else 1)
 			if go or pause:
 				start_run()
 		S.INTRO:
@@ -323,7 +348,18 @@ func _handle_menu_input() -> void:
 		Sfx.toggle_music()
 
 
+func set_mode(m: int) -> void:
+	mode = m
+	best = bests.get(MODES[mode]["name"], {})
+	_save_best()
+
+
+func mode_val(key: String) -> float:
+	return float(MODES[mode][key])
+
+
 func start_run() -> void:
+	report = {}
 	best_combo = 0
 	_reset_combo()
 	score = 0
@@ -362,6 +398,8 @@ func load_level(i: int) -> void:
 	cleared = false
 	lvl_t = 0.0
 	lvl_score0 = score
+	spotted = false
+	room_kill_pts = 0
 	hitstop = 0.0
 	slow = 0.0
 
@@ -753,9 +791,10 @@ func register_kill(pos: Vector2, base: int, label: String) -> void:
 	combo += 1
 	combo_t = maxf(COMBO_WINDOW - 0.08 * combo, 2.0)
 	best_combo = maxi(best_combo, combo)
-	var pts := base * combo
+	var pts := int(round(base * combo * mode_val("mult")))
 	score += pts
 	combo_pts += pts
+	room_kill_pts += pts
 	var tr := tier()
 	var col := Color.WHITE if tr == 0 else Color(TIERS[tr - 1]["col"])
 	var txt := "%s +%d" % [label, pts] if combo < 2 else "%s +%d  x%d" % [label, pts, combo]
@@ -903,8 +942,7 @@ func _check_clear() -> void:
 func _check_exit() -> void:
 	if not cleared or not player.has or player.position.distance_to(exit_pos) > 26.0:
 		return
-	var par: float = Levels.DATA[lvl]["par"]
-	score += maxi(0, int(round((par - lvl_t) * 25.0)))
+	_room_report()
 	Sfx.play("exit")
 	if lvl == Levels.DATA.size() - 1:
 		var grade := "C"
@@ -917,7 +955,8 @@ func _check_exit() -> void:
 		var prev := best.duplicate()
 		var is_best := best.is_empty() or score > int(best.get("score", 0))
 		if is_best:
-			best = {"score": score, "time": run_t, "deaths": deaths}
+			best = {"score": score, "time": run_t, "deaths": deaths, "chain": best_combo}
+			bests[MODES[mode]["name"]] = best
 			_save_best()
 		end_info = {"score": score, "time": run_t, "deaths": deaths, "grade": grade, "is_best": is_best, "prev": prev}
 		set_state(S.END)
@@ -960,13 +999,46 @@ func pop(pos: Vector2, text: String, color := Color.WHITE) -> void:
 
 # ---------------------------------------------------------------- persistence
 
+## Scores what you did in the room you're leaving; speed pays the most.
+func _room_report() -> void:
+	var par: float = Levels.DATA[lvl]["par"]
+	var m := mode_val("mult")
+	var lines: Array = []
+	lines.append(["KILLS", room_kill_pts])
+	var tb := maxi(0, int(round((par - lvl_t) * TIME_BONUS_PER_S * m)))
+	lines.append(["TIME %s / PAR %ds" % [_secs(lvl_t), int(par)], tb])
+	var bonus := tb
+	if lvl_t < par * BLITZ_FRACTION:
+		var bb := int(round(BLITZ_BONUS * m))
+		lines.append(["BLITZ", bb])
+		bonus += bb
+	if not spotted and lvl < Levels.DATA.size() - 1:
+		lines.append(["UNSEEN", UNSEEN_BONUS])
+		bonus += UNSEEN_BONUS
+	if combo >= 2:
+		lines.append(["CHAIN CARRIES x%d" % combo, -1])
+		combo_t = maxf(combo_t, 2.5)
+	score += bonus
+	report = {"name": String(Levels.DATA[lvl]["name"]).to_upper(), "lines": lines, "total": room_kill_pts + bonus}
+
+
+static func _secs(t: float) -> String:
+	return "%.1fs" % t
+
+
 func _load_best() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://best.cfg") == OK:
-		best = cf.get_value("run", "best", {})
+		bests = cf.get_value("run", "bests", {})
+		var old: Dictionary = cf.get_value("run", "best", {})
+		if bests.is_empty() and not old.is_empty():
+			bests["ASSAULT"] = old
+		mode = clampi(int(cf.get_value("run", "mode", 0)), 0, MODES.size() - 1)
+	best = bests.get(MODES[mode]["name"], {})
 
 
 func _save_best() -> void:
 	var cf := ConfigFile.new()
-	cf.set_value("run", "best", best)
+	cf.set_value("run", "bests", bests)
+	cf.set_value("run", "mode", mode)
 	cf.save("user://best.cfg")
