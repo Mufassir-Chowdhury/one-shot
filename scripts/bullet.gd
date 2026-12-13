@@ -12,10 +12,6 @@ var spin := 0.0
 var gvel := Vector2.ZERO
 
 
-func _ready() -> void:
-	z_index = 12
-
-
 func ground(p: Vector2, gv: Vector2) -> void:
 	flying = false
 	position = p
@@ -24,7 +20,6 @@ func ground(p: Vector2, gv: Vector2) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	queue_redraw()
 	if game.state != Game.S.PLAY:
 		return
 	var dt := delta * game.ts
@@ -79,19 +74,3 @@ func _physics_process(delta: float) -> void:
 			game.score += pts
 			game.pop(e.position + Vector2(0, -20), ("+%d  x%d" % [pts, kills]) if kills > 1 else "+%d" % pts, Art.CYAN if kills > 1 else Color.WHITE)
 			game.kill(e, u.angle())
-
-
-func _draw() -> void:
-	if flying:
-		for i in trail.size():
-			var p1: Vector2 = trail[i] - position
-			var p2: Vector2 = (trail[i + 1] - position) if i + 1 < trail.size() else Vector2.ZERO
-			draw_line(p1, p2, Color(Art.BULLET, float(i + 1) / trail.size()), 1.0 + i * 0.6)
-		draw_circle(Vector2.ZERO, 3.0, Color.WHITE)
-	else:
-		var p := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
-		draw_arc(Vector2.ZERO, 10.0 + p * 8.0, 0, TAU, 24, Color(Art.BULLET, 0.3 + p * 0.5), 2.0)
-		draw_set_transform(Vector2.ZERO, spin * 0.2, Vector2.ONE)
-		draw_rect(Rect2(-5, -2, 10, 4), Art.BULLET)
-		draw_rect(Rect2(-5, -2, 4, 4), Color("#c98a1c"))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

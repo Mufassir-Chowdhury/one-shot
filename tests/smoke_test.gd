@@ -123,9 +123,10 @@ func _pad_flow() -> void:
 		66: _btn(JOY_BUTTON_A, false)
 		72:
 			_expect(game.state == Game.S.PLAY, "controller A skips the room intro")
-			_axis(JOY_AXIS_RIGHT_Y, 1.0)   # aim straight down
+			_axis(JOY_AXIS_RIGHT_Y, 1.0)   # aim screen-down
 		90:
-			_expect(absf(angle_difference(game.player.aim, PI / 2.0)) < 0.2, "right stick aims")
+			var want := game.screen_vec_to_world(Vector2.DOWN).angle()   # screen-down in iso
+			_expect(absf(angle_difference(game.player.aim, want)) < 0.2, "right stick aims")
 			_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 		96: _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 		100:

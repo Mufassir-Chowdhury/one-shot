@@ -6,7 +6,7 @@ var marks: Array = []
 
 
 func _ready() -> void:
-	z_index = -5
+	z_index = 1
 
 
 func add(p: Vector2, rad: float, c: Color) -> void:

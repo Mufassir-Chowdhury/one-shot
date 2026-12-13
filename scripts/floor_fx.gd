@@ -1,0 +1,66 @@
+class_name FloorFX
+extends Node2D
+## Things painted on the floor (world coordinates, isometric layer):
+## exit pad, vision cones, sound ripples, the dropped bullet, aim-assist lock.
+
+var game: Game
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	var g := game
+	var t := Time.get_ticks_msec() / 1000.0
+	var p := 0.5 + 0.5 * sin(t * 6.0)
+
+	# exit pad
+	var er := Rect2(g.exit_pos - Vector2(15, 15), Vector2(30, 30))
+	var open := g.cleared and g.player.has
+	var ec := Art.CYAN if open else (Color("#ffb000") if g.cleared else Color("#ff2442"))
+	draw_rect(er, Color(ec, (0.25 + p * 0.35) if open else 0.12))
+	draw_rect(er, Color(ec, 0.9 if open else 0.45), false, 2.0)
+	draw_rect(er.grow(-6), Color(ec, 0.5 if open else 0.2), false, 1.0)
+	draw_string(Art.FONT, g.exit_pos + Vector2(-15, 4), "EXIT", HORIZONTAL_ALIGNMENT_CENTER, 30, 10, Color(ec, 0.95 if open else 0.5))
+
+	# sound ripples
+	for n in g.ripples:
+		var k: float = n["t"]
+		var rad: float = n["r"] * (0.25 + 0.75 * k)
+		draw_arc(n["p"], rad, 0, TAU, 40, Color(n["c"], 0.55 * (1.0 - k)), 2.0, true)
+
+	# vision cones
+	for e in g.enemies:
+		if not is_instance_valid(e) or e.kind == "B" or e.stun > 0.0:
+			continue
+		if e.st == Enemy.St.CHASE:
+			continue
+		var cc := Color(1, 1, 1, 0.09).lerp(Color(1, 0.8, 0.15, 0.35), clampf(e.awareness, 0.0, 1.0))
+		if e.st == Enemy.St.INVESTIGATE or e.st == Enemy.St.SEARCH:
+			cc = Color(1, 0.8, 0.15, 0.12 + 0.2 * clampf(e.awareness, 0.0, 1.0))
+		var pts := PackedVector2Array([e.position])
+		for i in 11:
+			pts.append(e.position + Vector2.from_angle(e.a - Enemy.CONE + Enemy.CONE * 2.0 * i / 10.0) * 92.0)
+		draw_colored_polygon(pts, cc)
+		draw_arc(e.position, 92.0, e.a - Enemy.CONE, e.a + Enemy.CONE, 12, Color(cc, minf(1.0, cc.a * 3.0)), 1.5, true)
+
+	# dropped bullet
+	var b := g.bullet
+	if b and not b.flying:
+		draw_arc(b.position, 10.0 + p * 9.0, 0, TAU, 24, Color(Art.BULLET, 0.3 + p * 0.5), 2.0, true)
+		draw_circle(b.position, 8.0, Color(Art.BULLET, 0.18))
+		draw_set_transform(b.position, b.spin * 0.2, Vector2.ONE)
+		draw_rect(Rect2(-6, -2.5, 12, 5), Art.BULLET)
+		draw_rect(Rect2(-6, -2.5, 4, 5), Color("#c98a1c"))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# aim-assist lock: corner brackets on the floor around the target
+	var tgt := g.assist_target
+	if tgt and is_instance_valid(tgt) and g.state == Game.S.PLAY:
+		var s := tgt.r + 9.0 + sin(t * 10.0) * 1.5
+		for sx in [-1.0, 1.0]:
+			for sy in [-1.0, 1.0]:
+				var k := tgt.position + Vector2(sx * s, sy * s)
+				draw_line(k, k - Vector2(sx * 8.0, 0), Art.CYAN, 2.5, true)
+				draw_line(k, k - Vector2(0, sy * 8.0), Art.CYAN, 2.5, true)

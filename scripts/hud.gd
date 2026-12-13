@@ -65,7 +65,8 @@ func _draw() -> void:
 
 
 func _bar(g: Game, t: float) -> void:
-	draw_rect(Rect2(0, 0, Game.W, 26), Color(0, 0, 0, 0.63))
+	draw_rect(Rect2(0, 0, Game.W, 26), Color(0.02, 0.01, 0.05, 0.8))
+	Art.glow_line(self, Vector2(0, 26), Vector2(Game.W, 26), Color(Art.PINK, 0.8), 1.0)
 	var name := String(Levels.DATA[g.lvl]["name"]).to_upper()
 	_txt("%d/%d  %s" % [g.lvl + 1, Levels.DATA.size(), name], Vector2(10, 19), 15, Color.WHITE)
 	_txt("SCORE %d" % g.score, Vector2(0, 19), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, Game.W)
@@ -73,7 +74,9 @@ func _bar(g: Game, t: float) -> void:
 
 	var has := g.player.has
 	var y := Game.H - 40.0
-	draw_rect(Rect2(6, y - 6, 150 if has else 178, 34), Color(0, 0, 0, 0.63))
+	var box := Rect2(6, y - 6, 150 if has else 178, 34)
+	draw_rect(box, Color(0.02, 0.01, 0.05, 0.8))
+	draw_rect(box, Color(Art.BULLET if has else Art.PINK, 0.8), false, 1.5)
 	if has:
 		draw_rect(Rect2(14, y + 5, 18, 10), Art.BULLET)
 		draw_circle(Vector2(32, y + 10), 5, Art.BULLET)
@@ -98,7 +101,7 @@ func _bar(g: Game, t: float) -> void:
 func _cross(g: Game) -> void:
 	var m: Vector2
 	if g.using_pad:
-		m = g.player.position + Vector2.from_angle(g.player.aim) * 110.0
+		m = g.iso(g.player.position + Vector2.from_angle(g.player.aim) * 110.0) - Vector2(0, Overlay.GUN_H)
 	else:
 		m = get_local_mouse_position()
 	var c := Art.BULLET if g.player.has else Art.PINK
@@ -110,19 +113,24 @@ func _cross(g: Game) -> void:
 
 
 func _title(g: Game, t: float) -> void:
-	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.08, 0.02, 0.11, 0.82))
-	for i in 9:
-		var y := fmod(i * 60.0 + t * 40.0, Game.H + 60.0) - 60.0
-		draw_rect(Rect2(0, y, Game.W, 30), Color(1, 0.25, 0.56, 0.13) if i % 2 else Color(0.18, 0.89, 0.9, 0.1))
-	_center("ONE SHOT", 170, 84, Art.PINK, Art.TITLE)
-	_center("One round. Fire it. Go get it back. Eight rooms, about five minutes.", 214, 19, Color("#fbe9ff"))
+	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.03, 0.01, 0.06, 0.78))
+	for i in 7:
+		var y := fmod(i * 80.0 + t * 30.0, Game.H + 40.0) - 20.0
+		draw_rect(Rect2(0, y, Game.W, 2), Color(Art.CYAN, 0.08))
+	var jit := Vector2(randf_range(-2, 2), 0) if fmod(t, 2.3) < 0.12 else Vector2.ZERO
+	var tp := Vector2(0, 176)
+	draw_string(Art.TITLE, tp + Vector2(-4, 0) + jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.CYAN, 0.75))
+	draw_string(Art.TITLE, tp + Vector2(4, 0) - jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.PINK, 0.75))
+	draw_string(Art.TITLE, tp, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color.WHITE)
+	Art.glow_line(self, Vector2(Game.W / 2.0 - 230, 196), Vector2(Game.W / 2.0 + 230, 196), Art.PINK, 2.0)
+	_center("One round. Fire it. Go get it back. Eight rooms, about five minutes.", 228, 19, Color("#fbe9ff"))
 	if not g.best.is_empty():
-		_center("Best: %d pts · %s · %d deaths" % [int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"])], 246, 16, Art.CYAN)
-	_center("Keyboard + mouse:  WASD move · aim with mouse · click fire · Space/Shift/right-click dash · R restart · Tab aim assist · M music", 300, 13, Color(1, 1, 1, 0.75))
-	_center("Controller:  left stick move · right stick aim · RT/RB fire · A/LB dash · Y restart · Start pause · Back aim assist", 322, 13, Color(1, 1, 1, 0.75))
-	_center("Guards only hear what's close. Stay out of their sight cones.", 350, 14, Color(1, 1, 1, 0.75))
+		_center("Best: %d pts · %s · %d deaths" % [int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"])], 258, 16, Art.CYAN)
+	_center("Keyboard + mouse:  WASD move · aim with mouse · click fire · Space/Shift/right-click dash · R restart · Tab aim assist · M music", 306, 13, Color(1, 1, 1, 0.75))
+	_center("Controller:  left stick move · right stick aim · RT/RB fire · A/LB dash · Y restart · Start pause · Back aim assist", 328, 13, Color(1, 1, 1, 0.75))
+	_center("Guards only hear what's close. Stay out of their sight cones.", 356, 14, Color(1, 1, 1, 0.75))
 	if sin(t * 5.0) > -0.3:
-		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 420, 24, Art.BULLET, Art.TITLE)
+		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 424, 22, Art.BULLET, Art.TITLE)
 
 
 func _end(g: Game) -> void:

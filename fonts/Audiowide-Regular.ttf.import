@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://d2vi52r7ds0sn"
-path="res://.godot/imported/Bungee-Regular.ttf-3987c02b76e8fb48b93cf4055085700b.fontdata"
+uid="uid://bbg10mlxcl31h"
+path="res://.godot/imported/Audiowide-Regular.ttf-9b5e6f9d68fe9df2b16d3b71b7beee4f.fontdata"
 
 [deps]
 
-source_file="res://fonts/Bungee-Regular.ttf"
-dest_files=["res://.godot/imported/Bungee-Regular.ttf-3987c02b76e8fb48b93cf4055085700b.fontdata"]
+source_file="res://fonts/Audiowide-Regular.ttf"
+dest_files=["res://.godot/imported/Audiowide-Regular.ttf-9b5e6f9d68fe9df2b16d3b71b7beee4f.fontdata"]
 
 [params]
 

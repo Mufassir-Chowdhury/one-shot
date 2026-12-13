@@ -16,6 +16,7 @@ var inv := 0.0
 var walk := 0.0
 var move_vel := Vector2.ZERO
 var ghosts: Array = []
+var prev_pos := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -27,19 +28,21 @@ func _ready() -> void:
 	shape.radius = r
 	cs.shape = shape
 	add_child(cs)
-	z_index = 10
+	prev_pos = position
+	game.add_view(self)
 
 
 func _physics_process(delta: float) -> void:
 	for g in ghosts:
 		g["t"] -= delta
 	ghosts = ghosts.filter(func(g): return g["t"] > 0.0)
-	queue_redraw()
+	prev_pos = position
 	if game.state != Game.S.PLAY or not alive:
 		return
 	var dt := delta * game.ts
-	var mv := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+	# inputs are screen directions; turn them into world directions
+	var mv := game.screen_vec_to_world(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
+	var stick := game.screen_vec_to_world(Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down"))
 	if stick.length() > 0.35:
 		aim = stick.angle()
 		game.using_pad = true
@@ -47,7 +50,7 @@ func _physics_process(delta: float) -> void:
 		if mv.length() > 0.4:
 			aim = rotate_toward(aim, mv.angle(), 8.0 * dt)
 	else:
-		aim = (get_global_mouse_position() - global_position).angle()
+		aim = (game.screen_to_world(get_global_mouse_position(), Overlay.GUN_H) - position).angle()
 	# stick aim magnetism: bend the aim a few degrees toward the locked target
 	var tgt := game.assist_target
 	if stick.length() > 0.35 and game.aim_assist and has and tgt and is_instance_valid(tgt):
@@ -85,20 +88,8 @@ func on_dash_hit() -> void:
 	move_vel *= 0.2
 
 
-func _draw() -> void:
-	for g in ghosts:
-		var al: float = g["t"] * 3.0
-		Art.man(self, g["p"] - position, g["a"], Color(Art.CYAN, al), Color(Art.CYAN, al), 0.0, {"visor": Color(Art.CYAN, al)})
+func draw_view(ci: CanvasItem) -> void:
 	if not alive:
-		Art.corpse(self, Vector2.ZERO, aim, "p", Color("#f4efe6"))
 		return
-	var al2 := 0.7 if (dash_t > 0.0 or inv > 0.0) else 1.0
-	Art.man(self, Vector2.ZERO, aim, Color(Color("#f4efe6"), al2), Color(Color("#18181c"), al2), walk, {"gun": true, "visor": Art.CYAN})
-	var b := game.bullet
-	if not has and b and not b.flying:
-		var to := b.position - position
-		if to.length() > 60.0:
-			var u := to.normalized()
-			var tip := u * 38.0
-			var side := u.orthogonal() * 6.0
-			draw_colored_polygon(PackedVector2Array([tip, tip - u * 12.0 + side, tip - u * 12.0 - side]), Art.BULLET)
+	var al := 0.75 if (dash_t > 0.0 or inv > 0.0) else 1.0
+	Art.figure(ci, game.iso_dir(aim), walk, "p", {"gun": true, "alpha": al})

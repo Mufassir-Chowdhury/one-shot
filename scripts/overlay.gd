@@ -1,39 +1,117 @@
 class_name Overlay
 extends Node2D
-## World-space UI: exit marker, aim-assist bracket, floating score text.
+## Screen-space effects drawn above the depth-sorted room: laser sights,
+## bullets in flight, dash afterimages, x-ray outline of the player behind
+## walls, guard alert markers and floating score text.
+
+const GUN_H := 19.0
 
 var game: Game
 
 
 func _ready() -> void:
-	z_index = 40
+	z_index = 20
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
 
 
 func _draw() -> void:
 	var g := game
 	var t := Time.get_ticks_msec() / 1000.0
-	if g.cleared:
-		var p := 0.5 + 0.5 * sin(t * 6.0)
-		var ready := g.player.has
-		var rect := Rect2(g.exit_pos - Vector2(16, 16), Vector2(32, 32))
-		draw_rect(rect, Color(Art.CYAN, 0.35 + p * 0.4) if ready else Color(1, 1, 1, 0.15))
-		draw_rect(rect, Art.CYAN if ready else Color(1, 1, 1, 0.35), false, 2.0)
-		draw_string(Art.FONT, g.exit_pos + Vector2(-16, 4), "EXIT", HORIZONTAL_ALIGNMENT_CENTER, 32, 11, Color.WHITE if ready else Color(1, 1, 1, 0.55))
 
-	var tgt := g.assist_target
-	if tgt and is_instance_valid(tgt) and g.state == Game.S.PLAY:
-		var c := tgt.position
-		var s := tgt.r + 8.0 + sin(t * 10.0) * 1.5
-		var L := 7.0
-		var col := Color(Art.CYAN, 0.9)
-		for sx in [-1.0, 1.0]:
-			for sy in [-1.0, 1.0]:
-				var k := c + Vector2(sx * s, sy * s)
-				draw_line(k, k - Vector2(sx * L, 0), col, 2.0)
-				draw_line(k, k - Vector2(0, sy * L), col, 2.0)
+	# laser sights
+	for e in g.enemies:
+		if not is_instance_valid(e) or e.aim_t <= 0.0:
+			continue
+		var full := 0.8 if e.kind == "B" else 0.6
+		var p: float = 1.0 - e.aim_t / full
+		var offs := [-0.4, -0.2, 0.0, 0.2, 0.4] if e.kind == "B" else [0.0]
+		var from := g.iso(e.position) - Vector2(0, GUN_H * (1.6 if e.kind == "B" else 1.0))
+		for o in offs:
+			var to := g.iso(g.ray_end(e.position, e.a + o)) - Vector2(0, GUN_H)
+			Art.glow_line(self, from, to, Color(1, 0.1, 0.25, 0.3 + p * 0.7), 0.8 + p * 2.0)
 
+	# enemy rounds
+	for b in g.ents.get_children():
+		if b is EnemyBullet and is_instance_valid(b):
+			var s := g.iso(b.position) - Vector2(0, GUN_H)
+			var back := g.iso(b.position - b.vel * 0.035) - Vector2(0, GUN_H)
+			Art.glow_line(self, back, s, Color("#ff2442"), 2.0)
+			Art.glow_dot(self, s, 2.5, Color("#ff6a80"))
+
+	# the bullet in flight
+	var bl := g.bullet
+	if bl and bl.flying:
+		var prev: Vector2 = g.iso(bl.position) - Vector2(0, GUN_H)
+		for i in range(bl.trail.size() - 1, -1, -1):
+			var q: Vector2 = g.iso(bl.trail[i]) - Vector2(0, GUN_H)
+			var al := float(i + 1) / bl.trail.size()
+			Art.glow_line(self, q, prev, Color(Art.BULLET, al), 1.0 + al * 2.0)
+			prev = q
+		Art.glow_dot(self, g.iso(bl.position) - Vector2(0, GUN_H), 2.5, Color.WHITE)
+
+	# beacon over the dropped bullet, visible through walls
+	if bl and not bl.flying:
+		var base := g.iso(bl.position)
+		var pulse := 0.5 + 0.5 * sin(t * 7.0)
+		Art.glow_line(self, base, base - Vector2(0, 26 + pulse * 6.0), Color(Art.BULLET, 0.35 + pulse * 0.4), 1.5)
+		Art.glow_dot(self, base - Vector2(0, 30 + pulse * 6.0), 2.2, Art.BULLET)
+
+	var pl := g.player
+	if pl:
+		# dash afterimages
+		for gh in pl.ghosts:
+			var al: float = gh["t"] * 3.0
+			draw_set_transform(g.iso(gh["p"]), 0.0, Vector2.ONE)
+			Art.figure(self, g.iso_dir(gh["a"]), 0.0, "p", {"alpha": al * 0.6, "body": Color(Art.CYAN, 0.5), "trim": Art.PINK, "ghost": true})
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if pl.alive:
+			var ps := g.iso(pl.position)
+			# x-ray outline so you never lose yourself behind a wall
+			draw_set_transform(ps, 0.0, Vector2.ONE)
+			Art.figure(self, g.iso_dir(pl.aim), pl.walk, "p", {"alpha": 0.22, "ghost": true, "gun": true})
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			# arrow toward the dropped bullet
+			var b := g.bullet
+			if not pl.has and b and not b.flying and pl.position.distance_to(b.position) > 60.0:
+				var u := (g.iso(b.position) - ps).normalized()
+				var c := ps + Vector2(0, -16) + u * 34.0
+				var sd := u.orthogonal() * 6.0
+				draw_colored_polygon(PackedVector2Array([c + u * 8.0, c - u * 4.0 + sd, c - u * 4.0 - sd]), Art.BULLET)
+
+	# alert markers
+	for e in g.enemies:
+		if not is_instance_valid(e):
+			continue
+		var top := g.iso(e.position) - Vector2(0, 48.0 * (1.6 if e.kind == "B" else 1.0))
+		if e.kind == "d":
+			top.y += 22.0
+		if e.stun > 0.0:
+			for i in 3:
+				var ang := t * 6.0 + i * TAU / 3.0
+				Art.glow_dot(self, top + Vector2(cos(ang) * 11.0, 8.0 + sin(ang) * 4.0), 1.8, Art.CYAN)
+			continue
+		if e.kind == "B":
+			for i in 3:
+				draw_rect(Rect2(top + Vector2(-22 + i * 16, -4), Vector2(12, 5)), Color("#ffd23d") if i < e.hp else Color(1, 1, 1, 0.2))
+		elif e.st == Enemy.St.CHASE:
+			_mark("!", top, Color("#ff2442"))
+		elif e.st == Enemy.St.INVESTIGATE or e.st == Enemy.St.SEARCH:
+			_mark("?", top, Color("#ffd23d"))
+		elif e.awareness > 0.03:
+			draw_arc(top + Vector2(0, -4), 7.0, -PI / 2.0, -PI / 2.0 + TAU * e.awareness, 16, Color("#ffd23d"), 3.0, true)
+
+	# floating text
 	for p in g.pops:
 		var al: float = 1.0 - p["t"]
-		var at: Vector2 = p["p"] - Vector2(60, p["t"] * 28.0)
-		draw_string_outline(Art.FONT, at, p["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, 15, 4, Color(0, 0, 0, 0.8 * al))
-		draw_string(Art.FONT, at, p["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, 15, Color(p["c"], al))
+		var at: Vector2 = g.iso(p["p"]) - Vector2(60, 40.0 + p["t"] * 30.0)
+		var sz: int = p.get("size", 15)
+		draw_string_outline(Art.FONT, at, p["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, sz, 5, Color(0, 0, 0, 0.85 * al))
+		draw_string(Art.FONT, at, p["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, sz, Color(p["c"], al))
+
+
+func _mark(s: String, at: Vector2, c: Color) -> void:
+	draw_string_outline(Art.FONT, at + Vector2(-10, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 20, 22, 6, Color(0, 0, 0, 0.9))
+	draw_string(Art.FONT, at + Vector2(-10, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 20, 22, c)

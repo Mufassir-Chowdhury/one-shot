@@ -2,6 +2,16 @@
 
 A fast top-down action game built in **Godot 4.8**. You carry a single bullet. Fire it, then walk over to where it landed and pick it up before you can shoot again. Eight rooms, one-hit deaths, instant restarts, about five minutes for a full run.
 
+## Look
+
+The rooms are drawn in isometric 3D: dark rooms with neon edges, a rainy city skyline outside, and a screen pass for bloom, chromatic aberration, scanlines and vignette (`shaders/post.gdshader`). The game itself still runs in flat 2D on a 32 px grid (physics, pathfinding, line of sight). Only the drawing is isometric:
+
+- `floor_layer` holds the floor, blood, bodies, vision cones and sound ripples. It's a node with an isometric `Transform2D`, so it draws in world coordinates.
+- `vis` is a y-sorted layer of wall blocks (`WallTile`) and character views (`EntityView`), so you walk in front of and behind walls correctly.
+- `Overlay` draws laser sights, bullets, alert markers and an x-ray outline of the player behind walls.
+
+Movement and stick aim use screen directions (W is up on screen). The mouse aims at the point on the floor at gun height under the cursor.
+
 ## Play
 
 - **Windows / Linux:** every push runs `.github/workflows/build.yml`, which tests the game and uploads `one-shot-windows` and `one-shot-linux` builds. Open the run under the *Actions* tab and download them from *Artifacts*. The game is packed into the single executable.
@@ -70,4 +80,4 @@ tests/smoke_test.tscn  headless test: godot --headless res://tests/smoke_test.ts
 
 Rooms are plain text in `scripts/levels.gd`: `#` wall, `P` player, `E` exit, `g` grunt, `d` dog, `s` gunner, `h` riot shield, `B` boss, `S` boss reinforcement spawn.
 
-Fonts: Bungee and Chakra Petch, SIL Open Font License (see `fonts/`).
+Fonts: Audiowide and Chakra Petch, SIL Open Font License (see `fonts/`).

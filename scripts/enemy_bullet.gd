@@ -5,12 +5,7 @@ var game: Game
 var vel := Vector2.ZERO
 
 
-func _ready() -> void:
-	z_index = 12
-
-
 func _physics_process(delta: float) -> void:
-	queue_redraw()
 	if game.state != Game.S.PLAY:
 		return
 	var dt := delta * game.ts
@@ -25,8 +20,3 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 			game.player_die()
 			return
-
-
-func _draw() -> void:
-	draw_line(Vector2.ZERO, -vel * 0.03, Color(1, 0.18, 0.33, 0.4), 3.0)
-	draw_circle(Vector2.ZERO, 4.0, Color("#ff2e55"))

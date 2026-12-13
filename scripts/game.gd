@@ -10,6 +10,10 @@ const H := ROWS * T
 const GUNSHOT_TILES := 7.0   # how far (in walkable tiles) a shot carries
 const IMPACT_TILES := 5.0    # a bullet striking a wall
 const BODY_TILES := 3.0      # a body hitting the floor
+# isometric projection: world (top-down) -> screen
+const ISO_X := Vector2(0.5625, 0.28125)
+const ISO_Y := Vector2(-0.5625, 0.28125)
+const ISO_ORIGIN := Vector2(340, 98)
 
 enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE }
 
@@ -23,6 +27,12 @@ var decals: Decals
 var ents: Node2D
 var fx: Node2D
 var overlay: Overlay
+var floor_layer: Node2D
+var vis: Node2D
+var bodies_node: Node2D
+var iso_t := Transform2D(ISO_X, ISO_Y, ISO_ORIGIN)
+var ripples: Array = []
+var post: ShaderMaterial
 var player: Player
 var enemies: Array = []
 var bodies: Array = []
@@ -68,6 +78,16 @@ func _ready() -> void:
 	cam.position = Vector2(W / 2.0, H / 2.0)
 	add_child(cam)
 	cam.make_current()
+	var post_layer := CanvasLayer.new()
+	post_layer.layer = 5
+	add_child(post_layer)
+	var post_rect := ColorRect.new()
+	post_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post = ShaderMaterial.new()
+	post.shader = load("res://shaders/post.gdshader")
+	post_rect.material = post
+	post_layer.add_child(post_rect)
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	add_child(layer)
@@ -213,6 +233,10 @@ func _process(delta: float) -> void:
 	for p in pops:
 		p["t"] += delta
 	pops = pops.filter(func(p): return p["t"] < 1.0)
+	for n in ripples:
+		n["t"] += delta * 1.4
+	ripples = ripples.filter(func(n): return n["t"] < 1.0)
+	post.set_shader_parameter("aberration", 1.0 + shake * 0.35 + flash * 3.0)
 
 	_handle_menu_input()
 	if state == S.INTRO and st > 1.8:
@@ -317,18 +341,37 @@ func load_level(i: int) -> void:
 	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	astar.update()
 
+	ripples = []
+	var backdrop := Backdrop.new()
+	world.add_child(backdrop)
+	backdrop.setup(pal)
+	floor_layer = Node2D.new()
+	floor_layer.transform = iso_t
+	floor_layer.z_index = -10
+	world.add_child(floor_layer)
 	var art := LevelArt.new()
-	world.add_child(art)
+	floor_layer.add_child(art)
 	decals = Decals.new()
-	world.add_child(decals)
-	ents = Node2D.new()
+	floor_layer.add_child(decals)
+	bodies_node = Node2D.new()
+	floor_layer.add_child(bodies_node)
+	var ffx := FloorFX.new()
+	ffx.game = self
+	floor_layer.add_child(ffx)
+	ffx.z_index = 3
+	vis = Node2D.new()
+	vis.y_sort_enabled = true
+	world.add_child(vis)
+	ents = Node2D.new()          # simulation only; drawn through EntityViews
+	ents.visible = false
 	world.add_child(ents)
 	fx = Node2D.new()
-	fx.z_index = 30
+	fx.z_index = 15
 	world.add_child(fx)
 	overlay = Overlay.new()
 	overlay.game = self
 	world.add_child(overlay)
+	world.add_child(Rain.new())
 
 	var walls := StaticBody2D.new()
 	walls.collision_layer = 1
@@ -374,6 +417,23 @@ func load_level(i: int) -> void:
 				c += 1
 
 	art.setup(grid, pal)
+	for r in ROWS:
+		for c in COLS:
+			if grid[r][c] != 1:
+				continue
+			var wt := WallTile.new()
+			wt.game = self
+			wt.c = c
+			wt.r = r
+			wt.pal = pal
+			wt.h = 7.0 if (r == ROWS - 1 or c == COLS - 1) else 24.0
+			wt.open_n = r > 0 and grid[r - 1][c] == 0
+			wt.open_s = r < ROWS - 1 and grid[r + 1][c] == 0
+			wt.open_w = c > 0 and grid[r][c - 1] == 0
+			wt.open_e = c < COLS - 1 and grid[r][c + 1] == 0
+			wt.lights = ((c * 7 + r * 13) % 5) == 0
+			wt.position = iso(Vector2(c * T + T / 2.0, r * T + T / 2.0))
+			vis.add_child(wt)
 
 	player = Player.new()
 	player.game = self
@@ -410,6 +470,36 @@ func _patrol_point(from: Vector2) -> Vector2:
 		if n >= 3 and n <= 7 and p.distance_to(player.position) > 160.0:
 			return p
 	return from
+
+
+# ---------------------------------------------------------------- projection
+
+func iso(p: Vector2) -> Vector2:
+	return iso_t * p
+
+
+func iso_dir(a: float) -> Vector2:
+	return iso_t.basis_xform(Vector2.from_angle(a)).normalized()
+
+
+## Screen point -> floor point. lift raises the target plane (e.g. gun height).
+func screen_to_world(s: Vector2, lift := 0.0) -> Vector2:
+	return iso_t.affine_inverse() * (s + Vector2(0, lift))
+
+
+## Screen-space direction (e.g. stick or WASD) -> world direction, same length.
+func screen_vec_to_world(v: Vector2) -> Vector2:
+	if v == Vector2.ZERO:
+		return v
+	return iso_t.affine_inverse().basis_xform(v).normalized() * v.length()
+
+
+func add_view(ent: Node2D) -> void:
+	var v := EntityView.new()
+	v.game = self
+	v.ent = ent
+	vis.add_child(v)
+	v.position = iso(ent.position)
 
 
 # ---------------------------------------------------------------- spatial queries
@@ -495,6 +585,7 @@ func free_near(p: Vector2, dmin: float, dmax: float) -> Vector2:
 ## Everything that makes a sound goes through here. Enemies only react if the
 ## walking distance to the sound is inside its radius.
 func noise(pos: Vector2, radius_tiles: float, gunshot: bool) -> void:
+	ripples.append({"p": pos, "r": radius_tiles * T * 0.75, "t": 0.0, "c": Color("#ff2442") if gunshot else Color("#ffd23d")})
 	for e in enemies:
 		if is_instance_valid(e):
 			e.hear(pos, radius_tiles, gunshot)
@@ -573,9 +664,8 @@ func kill(e: Enemy, dir: float) -> void:
 	b.position = e.position
 	b.a = dir
 	b.kind = e.kind
-	b.suit = e.col
 	b.vel = Vector2.from_angle(dir) * 340.0
-	world.add_child(b)
+	bodies_node.add_child(b)
 	bodies.append(b)
 	decals.splat(e.position, dir, 30 if e.kind == "B" else 14)
 	burst(e.position, Art.BLOOD, 16, 260.0, 0.5, 3.0)
@@ -638,6 +728,13 @@ func player_die() -> void:
 	if not player.alive:
 		return
 	player.alive = false
+	var pc := Body.new()
+	pc.game = self
+	pc.position = player.position
+	pc.a = player.aim + PI
+	pc.kind = "p"
+	pc.vel = Vector2.ZERO
+	bodies_node.add_child(pc)
 	deaths += 1
 	score = lvl_score0
 	decals.splat(player.position, randf() * TAU, 20)
@@ -688,7 +785,7 @@ func burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, s
 	if not fx:
 		return
 	var p := CPUParticles2D.new()
-	p.position = pos
+	p.position = iso(pos) - Vector2(0, 16)
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.amount = amount

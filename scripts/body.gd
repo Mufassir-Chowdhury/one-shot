@@ -5,12 +5,11 @@ extends Node2D
 var game: Game
 var kind := "g"
 var a := 0.0
-var suit := Color.WHITE
 var vel := Vector2.ZERO
 
 
 func _ready() -> void:
-	z_index = -1
+	z_index = 2
 
 
 func _physics_process(delta: float) -> void:
@@ -28,4 +27,4 @@ func _physics_process(delta: float) -> void:
 
 
 func _draw() -> void:
-	Art.corpse(self, Vector2.ZERO, a, kind, suit)
+	Art.corpse(self, Vector2.ZERO, a, kind)

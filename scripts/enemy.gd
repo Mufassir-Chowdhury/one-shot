@@ -59,6 +59,7 @@ var path_i := 0
 var path_t := 0.0
 var path_goal := Vector2.INF
 var seen_bodies := {}
+var prev_pos := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -75,8 +76,9 @@ func _ready() -> void:
 	shape.radius = r
 	cs.shape = shape
 	add_child(cs)
-	z_index = 9
 	home = position
+	prev_pos = position
+	game.add_view(self)
 	cd = randf_range(0.6, 1.2)
 	look_t = randf_range(1.0, 3.0)
 	if kind == "B":
@@ -138,7 +140,7 @@ func struck_shield() -> void:
 # ---------------------------------------------------------------- main update
 
 func _physics_process(delta: float) -> void:
-	queue_redraw()
+	prev_pos = position
 	if game.state != Game.S.PLAY:
 		return
 	var dt := delta * game.ts
@@ -404,47 +406,17 @@ func _shoot() -> void:
 
 # ---------------------------------------------------------------- drawing
 
-func _draw() -> void:
-	if aim_t > 0.0:
-		var full := 0.8 if kind == "B" else 0.6
-		var p := 1.0 - aim_t / full
-		var offs := [-0.4, -0.2, 0.0, 0.2, 0.4] if kind == "B" else [0.0]
-		for o in offs:
-			var end := game.ray_end(position, a + o) - position
-			draw_line(Vector2.ZERO, end, Color(1, 0.16, 0.27, 0.25 + p * 0.6), 1.0 + p * 3.0)
-
-	if (st == St.IDLE or st == St.RETURN) and stun <= 0.0 and kind != "B":
-		var pts := PackedVector2Array([Vector2.ZERO])
-		for i in 9:
-			pts.append(Vector2.from_angle(a - CONE + CONE * 2.0 * i / 8.0) * 64.0)
-		var cc := Color(1, 1, 1, 0.07).lerp(Color(1, 0.85, 0.2, 0.3), clampf(awareness, 0.0, 1.0))
-		draw_colored_polygon(pts, cc)
-
-	var suit := Color.WHITE if hurt > 0.0 else col
+func draw_view(ci: CanvasItem) -> void:
+	var dir := game.iso_dir(a)
+	var o := {}
+	if hurt > 0.0:
+		o["body"] = Color.WHITE
 	if kind == "d":
-		Art.dog(self, Vector2.ZERO, a, walk)
-	else:
-		Art.man(self, Vector2.ZERO, a, suit, Art.SKIN, walk, {"gun": kind == "s" or kind == "B", "shield": kind == "h" and stun <= 0.0, "scale": 1.75 if kind == "B" else 1.0})
-
-	if stun > 0.0:
-		var t := Time.get_ticks_msec() / 1000.0
-		for i in 3:
-			var ang := t * 6.0 + i * TAU / 3.0
-			draw_rect(Rect2(Vector2(cos(ang) * 14.0 - 2.0, -r - 8.0 + sin(ang) * 4.0 - 2.0), Vector2(4, 4)), Art.CYAN)
+		Art.hound(ci, dir, walk, o)
 		return
-
-	var top := Vector2(-10, -r - 10.0)
-	if kind == "B":
-		for i in 3:
-			draw_rect(Rect2(-22 + i * 16, -44, 12, 6), Color("#ffd23d") if i < hp else Color(1, 1, 1, 0.2))
-	elif st == St.CHASE:
-		_mark("!", top, Color("#ff2e55"))
-	elif st == St.INVESTIGATE or st == St.SEARCH:
-		_mark("?", top, Color("#ffd23d"))
-	elif awareness > 0.03:
-		draw_arc(Vector2(0, -r - 14.0), 7.0, -PI / 2.0, -PI / 2.0 + TAU * awareness, 16, Color("#ffd23d"), 3.0)
-
-
-func _mark(s: String, at: Vector2, c: Color) -> void:
-	draw_string_outline(Art.FONT, at, s, HORIZONTAL_ALIGNMENT_CENTER, 20, 20, 5, Color(0, 0, 0, 0.9))
-	draw_string(Art.FONT, at, s, HORIZONTAL_ALIGNMENT_CENTER, 20, 20, c)
+	o["gun"] = kind == "s" or kind == "B"
+	o["shield"] = kind == "h" and stun <= 0.0
+	o["scale"] = 1.6 if kind == "B" else 1.0
+	if stun > 0.0:
+		o["alpha"] = 0.8
+	Art.figure(ci, dir, walk, kind, o)
