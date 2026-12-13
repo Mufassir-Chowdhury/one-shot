@@ -47,6 +47,10 @@ var queued := false     # a press during a swing, played when it ends
 var hold_t := -1.0      # how long melee has been held; < 0 when released
 var charge := 0.0       # heavy charge, 0..CHARGE_FULL
 var lunge_t := 0.0
+var kick_t := -1.0      # door kick pose, counts up to KICK_TIME
+var throw_t := -1.0     # throw pose
+const KICK_TIME := 0.22
+const THROW_TIME := 0.2
 
 
 func _ready() -> void:
@@ -92,6 +96,7 @@ func _physics_process(delta: float) -> void:
 		var dd := game.door_ahead(position, dash_dir.angle(), r + 12.0)
 		if dd.x >= 0:
 			game.kick_door(dd, dash_dir)
+			kick_t = 0.0
 		dash_t -= dt
 		velocity = dash_dir * DASH_SPEED * game.ts
 		if dt > 0.0:
@@ -114,6 +119,14 @@ func _physics_process(delta: float) -> void:
 	inv -= dt
 	melee_cd -= dt
 	chain_t -= dt
+	if kick_t >= 0.0:
+		kick_t += dt
+		if kick_t > KICK_TIME:
+			kick_t = -1.0
+	if throw_t >= 0.0:
+		throw_t += dt
+		if throw_t > THROW_TIME:
+			throw_t = -1.0
 	if lunge_t > 0.0:
 		lunge_t -= dt
 		if lunge_t <= 0.0:
@@ -145,6 +158,7 @@ func _physics_process(delta: float) -> void:
 		dash_t = 0.15
 		dash_cd = 0.3 if overdrive else 0.55
 		Sfx.play("dash")
+		game.dust(position, -dash_dir, 8)
 	if game.st > 0.12:
 		if Input.is_action_just_pressed("melee"):
 			press_melee()
@@ -220,10 +234,11 @@ func start_melee() -> void:
 	var dc := game.door_ahead(position, aim, 44.0)
 	if dc.x >= 0:
 		game.kick_door(dc, Vector2.from_angle(aim))
-		melee_t = 0.0
 		melee_cd = MELEE_CD
 		melee_hit = {}
+		kick_t = 0.0
 		Sfx.play("swing")
+		game.dust(position + Vector2.from_angle(aim) * 20.0, Vector2.from_angle(aim), 10)
 		return
 	if chain_t <= 0.0:
 		string_i = 0
@@ -306,6 +321,13 @@ func draw_view(ci: CanvasItem) -> void:
 		return
 	var al := 0.75 if (dash_t > 0.0 or inv > 0.0) else 1.0
 	var o := {"gun": melee_t < 0.0 and charge <= 0.0, "alpha": al, "move": game.iso_t.basis_xform(move_vel) / SPEED}
+	if dash_t > 0.0 or lunge_t > 0.0:
+		o["dash"] = true
+	if kick_t >= 0.0:
+		o["kick"] = kick_t / KICK_TIME
+	if throw_t >= 0.0 and melee_t < 0.0:
+		o["throw"] = throw_t / THROW_TIME
+		o["gun"] = false
 	if melee_t >= 0.0:
 		o["swing"] = melee_t / swing_time()
 		o["swing_kind"] = swing

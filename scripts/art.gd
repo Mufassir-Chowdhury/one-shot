@@ -93,12 +93,23 @@ static func figure(ci: CanvasItem, dir: Vector2, walk: float, kind: String, o :=
 	lean += recoil * 6.0
 	if o.has("charge"):
 		lean -= dir * 2.0 * float(o["charge"])
+	var dashing: bool = o.get("dash", false)
+	if dashing:
+		lean += md * 5.0
+		bob += 2.0
+	var kick: float = o.get("kick", -1.0)
 	var hip := Vector2(0, -13 + bob)
 	# legs: feet step along the movement direction, lift on the forward swing
 	for k in [-1.0, 1.0]:
 		var ph: float = walk + (0.0 if k < 0.0 else PI)
 		var foot := Vector2(k * 3.6, 0) + md * sin(ph) * 6.5 * spd
 		foot.y -= maxf(0.0, cos(ph)) * 3.2 * spd
+		if dashing:
+			foot = Vector2(k * 3.6, 0) + md * k * 7.0
+		if kick >= 0.0 and k > 0.0:
+			# front kick: the leg drives out and snaps back
+			var ext := sin(clampf(kick, 0.0, 1.0) * PI)
+			foot = Vector2(k * 2.0, 0) + dir * 18.0 * ext + Vector2(0, -9.0 * ext)
 		var h := hip + Vector2(k * 3.0, 0)
 		var knee := (h + foot) * 0.5 + md * (1.5 + 1.5 * spd) + Vector2(k * 0.6, -1.0)
 		ci.draw_line(h, knee, pants, 4.4, true)
@@ -286,6 +297,14 @@ static func _arms(ci: CanvasItem, dir: Vector2, side: Vector2, md: Vector2, spd:
 		ci.draw_line(hand, tip, Color(1, 1, 1, 0.8 * body.a), 0.8, true)
 		ci.draw_line(hand - Vector2.from_angle(ang) * 3.0, hand + Vector2.from_angle(ang) * 1.0, dark, 3.0, true)
 		return
+	if o.has("throw"):
+		# throwing arm whips through, off hand points the way
+		var tk: float = clampf(o["throw"], 0.0, 1.0)
+		var c3 := Vector2(0, -21 + bob) + lean
+		var ta := dir.angle() + lerpf(-2.6, 0.2, ease(tk, 0.3))
+		_limb(ci, sh_r if dir.x >= 0.0 else sh_l, c3 + Vector2.from_angle(ta) * 14.0, sleeve, skin)
+		_limb(ci, sh_l if dir.x >= 0.0 else sh_r, c3 + dir * 12.0 + Vector2(0, 2), sleeve, skin)
+		return
 	if o.get("gun", false):
 		var grip := Vector2(0, -19 + bob) + lean + dir * 10.0 + side * 1.5
 		_limb(ci, sh_r, grip, sleeve, skin)
@@ -437,6 +456,9 @@ static func part(ci: CanvasItem, what: String, kind: String) -> void:
 			ci.draw_line(Vector2(-3, -4), Vector2(-4, 9), body.darkened(0.45), 4.0, true)
 			ci.draw_line(Vector2(3, -4), Vector2(4, 9), body.darkened(0.45), 4.0, true)
 			ellipse(ci, Vector2(0, -5), 6.0, 2.5, gore)
+		"casing":
+			ci.draw_line(Vector2(-2.2, 0), Vector2(2.2, 0), Color("#c9a24a"), 2.2, true)
+			ci.draw_line(Vector2(-2.2, -0.5), Vector2(1.5, -0.5), Color("#f3dc94"), 0.8, true)
 		"arm":
 			ci.draw_line(Vector2(-6, 0), Vector2(5, 0), body.darkened(0.1), 3.2, true)
 			ci.draw_circle(Vector2(6.5, 0), 2.0, skin)

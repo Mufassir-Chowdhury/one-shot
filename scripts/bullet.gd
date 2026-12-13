@@ -56,7 +56,7 @@ func _physics_process(delta: float) -> void:
 			# a round blasts a door clean off and keeps going
 			game.kick_door(game.cell_of(np), u)
 		if game.is_wall(np):
-			game.burst(position, Art.BULLET, 10, 220.0, 0.25, 2.0)
+			game.impact_sparks(position, -u)
 			Sfx.play("clank")
 			var impact := position
 			# RICOCHET perk: bounce once toward the nearest enemy in sight
@@ -89,7 +89,7 @@ func _physics_process(delta: float) -> void:
 			hit[e] = true
 			if e.kind == "h" and e.stun <= 0.0 and u.dot(Vector2.from_angle(e.a)) < -0.3:
 				Sfx.play("clank")
-				game.burst(position, Color("#bfe3ff"), 14, 260.0, 0.3, 2.0)
+				game.impact_sparks(position, -u)
 				game.shake = maxf(game.shake, 5.0)
 				game.pop(e.position + Vector2(0, -26), "BLOCKED", Color("#9fd2ff"))
 				ground(position - u * 14.0, -u * 160.0)

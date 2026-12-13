@@ -150,6 +150,7 @@ func _build_sfx() -> void:
 	_new(0.3); _noise(0, 0.22, 2.0, 700); _tone(0, 0.16, 90, 40, 0.6, 0); sounds["kill"] = _wav()
 	_new(0.15); _tone(0, 0.1, 520, 180, 0.25, 2); sounds["eshot"] = _wav()
 	_new(0.12); _tone(0, 0.08, 1900, 900, 0.35, 3); _noise(0, 0.05, 0.4, 5000, true); sounds["clank"] = _wav()
+	_new(0.08); _tone(0, 0.06, 4200, 3600, 0.18, 3); _tone(0.02, 0.05, 5200, 4800, 0.1, 3); sounds["tink"] = _wav()
 	_new(0.12); _noise(0, 0.1, 0.5, 3000, true); sounds["dash"] = _wav()
 	_new(0.16); _noise(0, 0.13, 0.7, 4200, true); _tone(0, 0.08, 300, 900, 0.08, 2); sounds["swing"] = _wav()
 	_new(0.22); _noise(0, 0.16, 1.8, 1500); _tone(0, 0.09, 900, 200, 0.3, 2); sounds["slash"] = _wav()

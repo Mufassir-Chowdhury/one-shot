@@ -54,14 +54,15 @@ func _physics_process(delta: float) -> void:
 		b["vz"] -= GRAV * dt
 		b["z"] += b["vz"] * dt
 		var np: Vector2 = b["p"] + b["v"] * dt
+		var casing: bool = b["part"] == "casing"
 		if game.is_wall(np):
 			b["v"] *= -0.3
-			if b["part"] != "drop":
+			if b["part"] != "drop" and not casing:
 				game.decals.add(b["p"], randf_range(3.0, 6.0), Art.BLOOD)
 		else:
 			b["p"] = np
 		b["rot"] += b["spin"] * dt
-		if b["part"] != "drop" and randf() < 0.35:
+		if b["part"] != "drop" and not casing and randf() < 0.35:
 			game.decals.add(b["p"], randf_range(1.5, 3.0), Color("#99102f"))
 		if b["z"] <= 0.0:
 			if b["part"] == "drop":
@@ -70,11 +71,14 @@ func _physics_process(delta: float) -> void:
 			if not b["bounced"] and b["vz"] < -110.0:
 				b["bounced"] = true
 				b["z"] = 0.0
-				b["vz"] = -b["vz"] * 0.3
+				b["vz"] = -b["vz"] * (0.45 if casing else 0.3)
 				b["v"] *= 0.45
 				b["spin"] *= 0.4
-				game.decals.splat_small(b["p"])
-				Sfx.play("squelch", -10.0)
+				if casing:
+					Sfx.play("tink", -8.0)
+				else:
+					game.decals.splat_small(b["p"])
+					Sfx.play("squelch", -10.0)
 			else:
 				game.decals.add_part(b)
 				continue
@@ -91,7 +95,7 @@ func _draw() -> void:
 			draw_line(s, s - v, Art.BLOOD, 2.2, true)
 			continue
 		# shadow on the floor beneath the piece
-		Art.ellipse(self, game.iso(b["p"]), 5.0, 2.0, Color(0, 0, 0, 0.35))
+		Art.ellipse(self, game.iso(b["p"]), 5.0 if b["part"] != "casing" else 2.0, 2.0 if b["part"] != "casing" else 1.0, Color(0, 0, 0, 0.35))
 		draw_set_transform(s, b["rot"], Vector2.ONE)
 		Art.part(self, b["part"], b["kind"])
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -7,6 +7,8 @@ var kind := "g"
 var style := ""
 var a := 0.0
 var vel := Vector2.ZERO
+var spin := 0.0        # tumble as it goes down
+var settled := false
 
 
 func _ready() -> void:
@@ -15,8 +17,15 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if vel.length() < 5.0:
+		if not settled:
+			settled = true
+			game.dust(position, Vector2.ZERO, 5)
+			queue_redraw()
 		return
 	var dt := delta * game.ts
+	a += spin * dt
+	spin *= maxf(0.0, 1.0 - 5.0 * dt)
+	queue_redraw()
 	var np := position + vel * dt
 	if game.is_wall(np):
 		vel *= -0.2

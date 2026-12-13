@@ -63,6 +63,8 @@ var fx: Node2D
 var overlay: Overlay
 var gore: Gore
 var zoom_kick := 0.0
+var look := Vector2.ZERO        # camera look-ahead, screen pixels
+var muzzles: Array = []         # {p, a, t, s}: flashes drawn by the overlay
 var floor_layer: Node2D
 var vis: Node2D
 var wall_at := {}      # Vector2i -> WallTile, for blood on walls
@@ -290,7 +292,15 @@ func _process(delta: float) -> void:
 	toast_t = maxf(0.0, toast_t - delta)
 	shake = maxf(0.0, shake - delta * 40.0)
 	flash = maxf(0.0, flash - delta * 2.5)
-	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6
+	# look-ahead: lean the view toward where you aim and where you're going
+	var look_to := Vector2.ZERO
+	if player and is_instance_valid(player) and player.alive and state == S.PLAY:
+		look_to = iso_dir(player.aim) * 14.0 + iso_t.basis_xform(player.move_vel) * 0.03
+	look = look.lerp(look_to, minf(1.0, delta * 3.0))
+	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6 + look
+	for m in muzzles:
+		m["t"] -= delta
+	muzzles = muzzles.filter(func(m): return m["t"] > 0.0)
 	zoom_kick = maxf(0.0, zoom_kick - delta * 0.5)
 	if world:
 		_update_lights(delta)
@@ -835,7 +845,8 @@ func fire() -> void:
 	shake = maxf(shake, 6.0)
 	Sfx.play("shot")
 	rumble(0.2, 0.5, 0.12)
-	burst(start, Art.BULLET, 8, 260.0, 0.15, 2.0)
+	muzzle(start + dir * 6.0, dir.angle(), 1.2)
+	eject_casing(player.position, dir.angle())
 	noise(player.position, GUNSHOT_TILES, true)
 
 
@@ -973,6 +984,7 @@ func door_ahead(p: Vector2, ang: float, reach := 40.0) -> Vector2i:
 func kick_door(cell: Vector2i, u: Vector2) -> void:
 	if not doors.has(cell):
 		return
+	dust(Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0), u, 12)
 	var group := [cell]
 	var i := 0
 	while i < group.size():
@@ -1156,6 +1168,7 @@ func throw_item() -> void:
 	it.launch(player.position + dir * 12.0, dir)
 	player.item = ""
 	player.melee_t = -1.0
+	player.throw_t = 0.0
 	Sfx.play("swing")
 	rumble(0.15, 0.3, 0.08)
 
@@ -1288,6 +1301,37 @@ func _impact(e: Enemy, u: Vector2, heavy: bool) -> void:
 	rumble(0.5, 0.9 if heavy else 0.4, 0.15)
 	burst(e.position - u * 6.0, Color("#ffe2a8"), 8, 200.0, 0.25, 1.8)
 	flash_light(e.position, Color("#ffd9a0"), 90.0, 1.2, 0.12)
+
+
+## Muzzle flash: a hot star at the barrel and a burst of light into the room.
+func muzzle(p: Vector2, ang: float, size: float) -> void:
+	muzzles.append({"p": p, "a": ang, "t": 0.06, "s": size})
+	flash_light(p, Color("#ffcf8a"), 170.0 * size, 2.4, 0.07)
+	burst(p, Color("#ffd98a"), int(5 * size), 260.0, 0.12, 1.6)
+
+
+## A spent brass casing kicked out to the right of the gun.
+func eject_casing(p: Vector2, ang: float) -> void:
+	var side := Vector2.from_angle(ang + PI / 2.0)
+	gore.fling(p + side * 6.0, side * randf_range(90.0, 140.0) - Vector2.from_angle(ang) * 30.0, 18.0, randf_range(150.0, 220.0), "casing", "")
+
+
+## Sparks and a little light where a round meets something hard.
+func impact_sparks(p: Vector2, normal: Vector2, size := 1.0) -> void:
+	burst(p, Color("#ffd98a"), int(10 * size), 280.0, 0.22, 1.6)
+	burst(p, Color("#8a8580"), int(6 * size), 90.0, 0.45, 2.6)
+	flash_light(p + normal * 6.0, Color("#ffcf8a"), 90.0 * size, 1.4, 0.06)
+
+
+## Dust kicked up off the floor, tinted by the room.
+func dust(p: Vector2, dir: Vector2, n := 6) -> void:
+	var col := Color(theme.get("f1", "#6a645c")).lightened(0.35)
+	var b := burst(p, Color(col, 0.45), n, 60.0, 0.6, 4.0, 2.0)
+	if b:
+		b.direction = iso_dir(dir.angle()) if dir != Vector2.ZERO else Vector2.UP
+		b.spread = 70.0
+		b.scale_amount_min = 2.5
+		b.gravity = Vector2(0, -12)
 
 
 ## The charged heavy lets go.
@@ -1426,6 +1470,7 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	b.a = dir
 	b.kind = e.kind
 	b.vel = Vector2.from_angle(dir) * 340.0
+	b.spin = randf_range(4.0, 9.0) * (1.0 if randf() < 0.5 else -1.0)
 	bodies_node.add_child(b)
 	bodies.append(b)
 	_finisher(e, b, dir, style)
@@ -1479,6 +1524,7 @@ func _finisher(e: Enemy, b: Body, dir: float, style: String) -> void:
 			Sfx.play("gore")
 		"stomp":
 			b.vel = u * 30.0
+			b.spin = 0.0
 			if not hound:
 				b.style = "pulp"
 			var hp := p + u * 12.0
@@ -1619,11 +1665,11 @@ func _check_exit() -> void:
 
 # ---------------------------------------------------------------- effects
 
-func burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, size: float) -> void:
+func burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, size: float, height := 16.0) -> CPUParticles2D:
 	if not fx:
-		return
+		return null
 	var p := CPUParticles2D.new()
-	p.position = iso(pos) - Vector2(0, 16)
+	p.position = iso(pos) - Vector2(0, height)
 	p.material = unshaded()
 	p.one_shot = true
 	p.explosiveness = 1.0
@@ -1645,6 +1691,7 @@ func burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, s
 	fx.add_child(p)
 	p.emitting = true
 	get_tree().create_timer(life + 0.3).timeout.connect(p.queue_free)
+	return p
 
 
 func pop(pos: Vector2, text: String, color := Color.WHITE) -> void:

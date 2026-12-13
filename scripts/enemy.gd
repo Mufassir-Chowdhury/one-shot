@@ -469,6 +469,8 @@ func _charge(dt: float, d: float) -> void:
 	velocity = charge_dir * CHARGE_SPEED * game.ts
 	move_and_slide()
 	walk += CHARGE_SPEED * dt * 0.09
+	if Engine.get_physics_frames() % 5 == 0:
+		game.dust(position, -charge_dir, 3)
 	a = charge_dir.angle()
 	for o in game.enemies.duplicate():
 		if o != self and is_instance_valid(o) and o.kind != "B" and o.position.distance_to(position) < r + o.r + 8.0:
@@ -545,7 +547,7 @@ func _shoot() -> void:
 		game.ents.add_child(b)
 	Sfx.play("eshot")
 	cd = 1.5 if kind == "B" else 1.1
-	game.burst(position + Vector2.from_angle(a) * r, Color("#ff7a7a"), 5, 120.0, 0.15, 2.0)
+	game.muzzle(position + Vector2.from_angle(a) * (r + 6.0), a, 0.8)
 
 
 # ---------------------------------------------------------------- drawing

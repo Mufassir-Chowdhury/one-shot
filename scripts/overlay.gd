@@ -130,6 +130,16 @@ func _draw() -> void:
 				var cols := [Color(acc, 0.18 * al), Color(0.85, 0.88, 0.92, 0.45 * al), Color(1, 1, 1, 0.9 * al)]
 				var ws := [10.0, 5.0, 1.6]
 				draw_polyline(pts, cols[layer], ws[layer] * thick, true)
+		# muzzle flashes: a hot four-point star at gun height
+		for m in g.muzzles:
+			var mp: Vector2 = g.iso(m["p"]) - Vector2(0, GUN_H)
+			var md: Vector2 = g.iso_dir(m["a"])
+			var ms: float = m["s"] * (0.6 + m["t"] / 0.06 * 0.6)
+			var mside := Vector2(-md.y, md.x)
+			var star := PackedVector2Array([mp + md * 22.0 * ms, mp + mside * 4.0 * ms, mp - md * 5.0 * ms, mp - mside * 4.0 * ms])
+			draw_colored_polygon(star, Color("#ffcf8a", 0.85))
+			draw_line(mp - mside * 9.0 * ms, mp + mside * 9.0 * ms, Color("#ffe8b8", 0.7), 2.0, true)
+			draw_circle(mp, 4.5 * ms, Color(1, 0.97, 0.88, 0.95))
 		if pl.alive and pl.charging():
 			# heavy charge: a ring that closes, then a hard white when ready
 			var ch: float = pl.charge / Player.CHARGE_FULL
