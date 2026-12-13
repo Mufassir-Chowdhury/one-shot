@@ -25,7 +25,7 @@ const DATA := [
 	"#.........#................#",
 	"############################"]},
 	{"name": "Line them up", "par": 24,
-	"hint": "The bullet goes through bodies. Stack them in a row.",
+	"hint": "The bullet goes through bodies. No round? Grab a bottle or knife and throw it ({throw}).",
 	"map": [
 	"############################",
 	"#P.......#.................#",
@@ -101,7 +101,7 @@ const DATA := [
 	"#...s..................E...#",
 	"############################"]},
 	{"name": "Back rooms", "par": 40,
-	"hint": "A bullet striking a wall makes noise. Use it to pull guards apart.",
+	"hint": "Throw a bottle at a wall to pull guards away. Bats knock guards flat.",
 	"map": [
 	"############################",
 	"#P...#.........#...........#",

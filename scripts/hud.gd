@@ -21,7 +21,7 @@ func _center(s: String, y: float, size: int, col: Color, f: Font = Art.FONT) -> 
 
 func _hint(g: Game) -> String:
 	var h: String = Levels.DATA[g.lvl]["hint"]
-	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross")).replace("{melee}", g.btn("F or right-click", "RB", "R1"))
+	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross")).replace("{melee}", g.btn("F or right-click", "RB", "R1")).replace("{throw}", g.btn("G", "LB", "L1"))
 
 
 static func fmt(t: float) -> String:
@@ -102,6 +102,17 @@ func _bar(g: Game, t: float) -> void:
 		draw_rect(Rect2(14, y + 5, 22, 10), Color(1, 1, 1, 0.45), false, 2.0)
 	var blink := Art.PINK if sin(t * 10.0) > 0.0 else Color.WHITE
 	_txt("LOADED" if has else "EMPTY · GET IT", Vector2(46, y + 16), 15, Art.BULLET if has else blink)
+	# throwable slot
+	var it: String = g.player.item
+	var ib := Rect2(box.end.x + 8, y - 6, 150, 34)
+	draw_rect(ib, Color(0.02, 0.01, 0.05, 0.8))
+	if it != "":
+		var ic := Color(Throwable.INFO[it]["col"])
+		draw_rect(ib, Color(ic, 0.8), false, 1.5)
+		_txt(Throwable.INFO[it]["name"] + "  [" + g.btn("G", "LB", "L1") + "]", Vector2(ib.position.x + 10, y + 16), 15, ic)
+	else:
+		draw_rect(ib, Color(1, 1, 1, 0.2), false, 1.0)
+		_txt("HANDS FREE", Vector2(ib.position.x + 10, y + 16), 13, Color(1, 1, 1, 0.35))
 	_txt("AIM ASSIST " + ("ON" if g.aim_assist else "OFF") + "  [" + g.btn("TAB", "BACK", "SHARE") + "]   PAUSE [" + g.btn("ESC", "START", "OPTIONS") + "]", Vector2(0, Game.H - 10), 12, Color(1, 1, 1, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 10)
 
 	var hint := _hint(g)
@@ -157,8 +168,8 @@ func _title(g: Game, t: float) -> void:
 	_center(g.btn("A / D or click to choose a style", "Left / right to choose a style", "Left / right to choose a style"), 332, 12, Color(1, 1, 1, 0.55))
 	if not g.best.is_empty():
 		_center("Best %s: %d pts · %s · %d deaths · chain x%d" % [Game.MODES[g.mode]["name"], int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"]), int(g.best.get("chain", 0))], 356, 15, Art.CYAN)
-	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · Space/Shift dash · R restart · Tab aim assist · Esc pause", 384, 12, Color(1, 1, 1, 0.7))
-	_center("Controller:  left stick move · right stick aim · RT fire · RB/X melee · A/LB dash · Y restart · Start pause · Back aim assist", 402, 12, Color(1, 1, 1, 0.7))
+	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · G/middle-click throw · Space/Shift dash · R restart · Tab aim assist · Esc pause", 384, 12, Color(1, 1, 1, 0.7))
+	_center("Controller:  left stick move · right stick aim · RT fire · RB/X melee · LB throw · A/LT dash · Y restart · Start pause · Back aim assist", 402, 12, Color(1, 1, 1, 0.7))
 	_center("Beat par for a time bonus, blitz under the line for more, chain kills across rooms.", 424, 13, Color(1, 1, 1, 0.75))
 	var items := [["START", Game.TITLE_START]]
 	if g.can_quit():

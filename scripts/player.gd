@@ -14,6 +14,7 @@ var game: Game
 var r := 11.0
 var aim := 0.0
 var has := true
+var item := ""          # throwable in the off hand: "", "bat", "bottle", "knife"
 var alive := true
 var dash_t := 0.0
 var dash_cd := 0.0
@@ -91,7 +92,12 @@ func _physics_process(delta: float) -> void:
 	walk += move_vel.length() * dt * 0.09
 
 	if Input.is_action_just_pressed("fire") and game.st > 0.12:
-		game.fire()
+		if has:
+			game.fire()
+		elif item != "":
+			game.throw_item()
+	if Input.is_action_just_pressed("throw") and game.st > 0.12:
+		game.throw_item()
 	if Input.is_action_just_pressed("dash") and dash_t <= 0.0 and dash_cd <= 0.0:
 		dash_dir = mv.normalized() if mv.length() > 0.2 else Vector2.from_angle(aim)
 		dash_t = 0.15
@@ -102,6 +108,15 @@ func _physics_process(delta: float) -> void:
 	var b := game.bullet
 	if not has and b and not b.flying and position.distance_to(b.position) < pickup_radius():
 		game.pickup()
+	if item == "":
+		for it in game.items:
+			if is_instance_valid(it) and not it.flying and position.distance_to(it.position) < 26.0:
+				item = it.kind
+				game.items.erase(it)
+				it.queue_free()
+				Sfx.play("pick", -6.0)
+				game.pop(position + Vector2(0, -30), Throwable.INFO[item]["name"], Color(Throwable.INFO[item]["col"]))
+				break
 
 
 func start_melee() -> void:

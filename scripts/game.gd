@@ -75,6 +75,7 @@ var bodies: Array = []
 var bullet: Bullet = null
 var exit_pos := Vector2.ZERO
 var spawns: Array = []
+var items: Array = []         # Throwables lying around or in flight
 var cleared := false
 var run_t := 0.0
 var lvl_t := 0.0
@@ -154,7 +155,8 @@ func _setup_input() -> void:
 	_act("aim_up", [_ja(JOY_AXIS_RIGHT_Y, -1.0)], 0.2)
 	_act("aim_down", [_ja(JOY_AXIS_RIGHT_Y, 1.0)], 0.2)
 	_act("fire", [_m(MOUSE_BUTTON_LEFT), _ja(JOY_AXIS_TRIGGER_RIGHT, 1.0)], 0.4)
-	_act("dash", [_k(KEY_SPACE), _k(KEY_SHIFT), _jb(JOY_BUTTON_A), _jb(JOY_BUTTON_LEFT_SHOULDER), _ja(JOY_AXIS_TRIGGER_LEFT, 1.0)], 0.4)
+	_act("dash", [_k(KEY_SPACE), _k(KEY_SHIFT), _jb(JOY_BUTTON_A), _ja(JOY_AXIS_TRIGGER_LEFT, 1.0)], 0.4)
+	_act("throw", [_k(KEY_G), _m(MOUSE_BUTTON_MIDDLE), _jb(JOY_BUTTON_LEFT_SHOULDER)], 0.5)
 	_act("melee", [_k(KEY_F), _k(KEY_E), _m(MOUSE_BUTTON_RIGHT), _jb(JOY_BUTTON_RIGHT_SHOULDER), _jb(JOY_BUTTON_X)], 0.5)
 	_act("restart", [_k(KEY_R), _jb(JOY_BUTTON_Y)], 0.5)
 	_act("assist", [_k(KEY_TAB), _jb(JOY_BUTTON_BACK)], 0.5)
@@ -444,6 +446,7 @@ func load_level(i: int) -> void:
 	enemies = []
 	bodies = []
 	spawns = []
+	items = []
 	pops = []
 	bullet = null
 	cleared = false
@@ -562,6 +565,7 @@ func load_level(i: int) -> void:
 	player.game = self
 	player.position = start
 	ents.add_child(player)
+	_place_items(start)
 
 	for f in foes:
 		var e := Enemy.new()
@@ -769,6 +773,55 @@ func fire() -> void:
 	noise(player.position, GUNSHOT_TILES, true)
 
 
+# ---------------------------------------------------------------- throwables
+
+const ROOM_ITEMS := [["bottle"], ["bottle", "knife"], ["bottle", "bottle"], ["knife", "bottle"], ["bottle", "knife"], ["bottle", "bottle", "knife"], ["knife", "bottle", "bottle"], ["bottle", "knife"]]
+
+
+## A couple of bottles and knives per room, on open floor away from the start.
+func _place_items(start: Vector2) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 7919 * (lvl + 1)
+	var kinds: Array = ROOM_ITEMS[lvl % ROOM_ITEMS.size()]
+	for k in kinds:
+		for tries in 60:
+			var c := r.randi_range(1, COLS - 2)
+			var rr := r.randi_range(1, ROWS - 2)
+			var p := Vector2(c * T + T / 2.0, rr * T + T / 2.0)
+			if grid[rr][c] == 0 and p.distance_to(start) > 120.0 and p.distance_to(exit_pos) > 40.0:
+				spawn_item(k, p)
+				break
+
+
+func spawn_item(kind: String, p: Vector2) -> Throwable:
+	var it := Throwable.new()
+	it.game = self
+	it.kind = kind
+	it.position = p
+	it.rest_rot = randf() * TAU
+	ents.add_child(it)
+	items.append(it)
+	return it
+
+
+func throw_item() -> void:
+	if player.item == "" or not player.alive:
+		return
+	var dir := Vector2.from_angle(player.aim)
+	if assist_target and is_instance_valid(assist_target):
+		dir = (assist_target.position - player.position).normalized()
+	var it := Throwable.new()
+	it.game = self
+	it.kind = player.item
+	ents.add_child(it)
+	items.append(it)
+	it.launch(player.position + dir * 12.0, dir)
+	player.item = ""
+	player.melee_t = -1.0
+	Sfx.play("swing")
+	rumble(0.15, 0.3, 0.08)
+
+
 func pickup() -> void:
 	if bullet:
 		bullet.queue_free()
@@ -911,6 +964,8 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	bodies_node.add_child(b)
 	bodies.append(b)
 	_finisher(e, b, dir, style)
+	if e.kind == "g":
+		spawn_item("bat", free_near(e.position, 6.0, 26.0))
 	decals.splat(e.position, dir, 30 if e.kind == "B" else 14)
 	burst(e.position, Art.BLOOD, 16, 260.0, 0.5, 3.0)
 	Sfx.play("kill")

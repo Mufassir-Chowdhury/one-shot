@@ -21,6 +21,13 @@ func _draw() -> void:
 	var g := game
 	var t := Time.get_ticks_msec() / 1000.0
 
+	# throwables in flight
+	for it in g.items:
+		if is_instance_valid(it) and it.flying:
+			draw_set_transform(g.iso(it.position) - Vector2(0, it.z), 0.0, Vector2(1.5, 1.5))
+			it.draw_item(self, it.spin)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	# laser sights
 	for e in g.enemies:
 		if not is_instance_valid(e) or e.aim_t <= 0.0:

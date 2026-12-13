@@ -19,6 +19,7 @@ var step := 20
 var mark := 0
 var mark_n := 0
 var ghost_aw := 0.0
+var thrown: Enemy
 var last_lvl := -1
 var failures: Array = []
 
@@ -78,6 +79,8 @@ func _physics_process(_delta: float) -> void:
 			_combo_flow()
 		33:
 			_mode_flow()
+		34:
+			_item_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -281,6 +284,70 @@ func _mode_flow() -> void:
 			var body: Body = game.bodies[game.bodies.size() - 1]
 			_expect(body.style == styles[st], "%s finisher leaves a %s corpse" % [st, styles[st]])
 		_expect(game.gore.bits.size() > 20, "finishers throw gore")
+		mark = f
+		step = 34
+
+
+func _aim_throw(kind: String) -> Enemy:
+	game.load_level(1)
+	game.set_state(Game.S.PLAY)
+	for it in game.items.duplicate():
+		game.items.erase(it)
+		it.queue_free()
+	var e: Enemy = game.enemies[0]
+	for o in game.enemies:
+		if o != e:
+			o.stun = 30.0
+	e.st = Enemy.St.IDLE
+	for d in 16:
+		var u := Vector2.from_angle(d * TAU / 16.0)
+		var p := e.position + u * 90.0
+		if not game.is_wall(p) and game.los(p, e.position):
+			game.player.position = p
+			game.player.aim = (-u).angle()
+			break
+	game.assist_target = null
+	game.player.item = kind
+	game.throw_item()
+	return e
+
+
+func _item_flow() -> void:
+	var k := f - mark
+	if k == 2:
+		game.aim_assist = false
+		_aim_throw("knife")
+		mark_n = game.enemies.size()
+	elif k == 30:
+		_expect(game.enemies.size() == mark_n - 1, "thrown knife kills")
+		_expect(game.items.any(func(i): return i.kind == "knife" and not i.flying), "knife lands where it hit")
+		thrown = _aim_throw("bat")
+	elif k == 40:
+		print("bat: state=%s alive=%s item=%s stun=%.2f items=%s" % [Game.S.keys()[game.state], game.player.alive, game.player.item, thrown.stun if is_instance_valid(thrown) else -9.0, game.items.map(func(i): return i.kind)])
+		_expect(thrown.stun > 0.0, "thrown bat knocks a guard down")
+		_expect(game.player.item == "", "throwing empties your hand")
+		game.spawn_item("bottle", game.player.position + Vector2(6, 0))
+	elif k == 44:
+		_expect(game.player.item == "bottle", "walking over a throwable picks it up")
+		# bottle against a wall near an idle guard draws him over
+		game.load_level(1)
+		game.set_state(Game.S.PLAY)
+		var e: Enemy = game.enemies[0]
+		e.st = Enemy.St.IDLE
+		for d in 16:
+			var u := Vector2.from_angle(d * TAU / 16.0)
+			var dist := 24.0
+			while dist < 140.0 and not game.is_wall(e.position + u * dist):
+				dist += 4.0
+			if dist < 140.0:
+				var it := game.spawn_item("bottle", e.position + u * 24.0)
+				it.launch(e.position + u * 24.0, u)
+				break
+		thrown = e
+		game.player.position = Vector2(-1000, -1000)
+	elif k == 70:
+		print("bottle lure: guard state ", Enemy.St.keys()[thrown.st])
+		_expect(thrown.st == Enemy.St.INVESTIGATE, "shattered bottle lures a guard")
 		mark = f
 		step = 31
 

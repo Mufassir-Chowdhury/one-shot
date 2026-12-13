@@ -28,7 +28,8 @@ Movement and stick aim use screen directions (W is up on screen). The mouse aims
 | Aim | Mouse | Right stick (or move direction) | Right stick (or move direction) |
 | Fire | Left click | RT | R2 |
 | Melee | F / E / right click | RB / X | R1 / Square |
-| Dash (knocks enemies down) | Space / Shift | A / LB / LT | Cross / L1 / L2 |
+| Throw held item | G / middle click (or click with no bullet) | LB (or RT with no bullet) | L1 (or R2 with no bullet) |
+| Dash (knocks enemies down) | Space / Shift | A / LT | Cross / L2 |
 | Pause | Esc / P | Start | Options |
 | Restart room | R | Y | Triangle |
 | Quit to title (from pause) | Q | B | Circle |
@@ -69,6 +70,20 @@ Every melee kill plays a finisher, with a hit pause and a short camera punch:
 | Shred | Any melee kill at chain x4 or more | Head, arms and torso scatter across the room |
 
 Severed parts arc through the air, bounce, and stay on the floor for the rest of the room (`scripts/gore.gd`).
+
+## Throwables
+
+Walk over a bottle, knife or bat to pick it up. You carry one at a time,
+beside your bullet, and it shows next to the ammo box. Throw it with G,
+middle click or LB, or just pull the trigger when your bullet is on the floor.
+
+| Item | Where | On a guard | On a wall |
+|---|---|---|---|
+| Knife | Placed in most rooms | Silent kill | Drops, pick it up again |
+| Bat | Every grunt drops one | Knocks them down; execute them | Drops |
+| Bottle | Placed in every room | Stuns briefly, shatters | Shatters loudly: guards within 5 tiles come to look |
+
+Riot shields block throws from the front, and the boss only takes knives.
 
 ## Play styles and scoring
 

@@ -45,6 +45,14 @@ func _draw() -> void:
 		draw_colored_polygon(pts, cc)
 		draw_arc(e.position, 92.0, e.a - Enemy.CONE, e.a + Enemy.CONE, 12, Color(cc, minf(1.0, cc.a * 3.0)), 1.5, true)
 
+	# throwables lying on the floor
+	for it in g.items:
+		if is_instance_valid(it) and not it.flying:
+			draw_circle(it.position, 11.0, Color(Throwable.INFO[it.kind]["col"], 0.08 + 0.06 * p))
+			draw_set_transform(it.position, 0.0, Vector2(1.5, 1.5))
+			it.draw_item(self, it.rest_rot)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	# dropped bullet
 	var b := g.bullet
 	if b and not b.flying:
