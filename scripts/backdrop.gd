@@ -1,50 +1,45 @@
 class_name Backdrop
 extends Node2D
-## Night city behind the room: gradient sky, skyline with lit windows, haze.
+## What's outside the room: wet rooftop and the dark city below, lit only by
+## a few distant windows. Kept quiet so the room is the subject.
 
-var pal: Array = []
+var th: Dictionary = {}
 
 
 func _ready() -> void:
 	z_index = -30
 
 
-func setup(p: Array) -> void:
-	pal = p
+func setup(theme: Dictionary) -> void:
+	th = theme
 	queue_redraw()
 
 
 func _draw() -> void:
-	if pal.is_empty():
+	if th.is_empty():
 		return
-	var n1 := Color(pal[2])
-	var n2 := Color(pal[3])
 	var W := float(Game.W)
 	var H := float(Game.H)
-	var top := Color("#07040e")
-	var bottom := Color(pal[4]).darkened(0.35)
-	var bands := 24
-	for i in bands:
-		var k := float(i) / bands
-		draw_rect(Rect2(-40, -40 + k * (H + 80), W + 80, (H + 80) / bands + 1), top.lerp(bottom, k))
+	var base := Color(th["exterior"])
+	draw_rect(Rect2(-60, -60, W + 120, H + 120), base)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(pal[2])
-	# two rows of towers, far (dim) then near
-	for layer in 2:
-		var x := -40.0
-		var base := H * (0.62 if layer == 0 else 0.78)
-		var shade := Color("#100a1c") if layer == 0 else Color("#0a0612")
-		while x < W + 40:
-			var w := rng.randf_range(26, 70)
-			var ht := rng.randf_range(80, 260) * (0.8 if layer == 0 else 1.0)
-			var r := Rect2(x, base - ht, w, ht + H)
-			draw_rect(r, shade)
-			var lit := n1 if rng.randf() < 0.5 else n2
-			for wy in range(int(base - ht + 8), int(base), 9):
-				for wx in range(int(x + 4), int(x + w - 4), 7):
-					if rng.randf() < 0.18:
-						draw_rect(Rect2(wx, wy, 3, 4), Color(lit, rng.randf_range(0.15, 0.55) * (0.6 if layer == 0 else 1.0)))
-			if rng.randf() < 0.25:
-				Art.glow_line(self, Vector2(x + 3, base - ht + 4), Vector2(x + w - 3, base - ht + 4), Color(lit, 0.7), 1.2)
-			x += w + rng.randf_range(2, 14)
-	draw_rect(Rect2(-40, H * 0.5, W + 80, H), Color(n1, 0.05))
+	rng.seed = hash(th["accent"])
+	# roof gravel speckle
+	for i in 900:
+		var p := Vector2(rng.randf_range(-40, W + 40), rng.randf_range(-40, H + 40))
+		draw_rect(Rect2(p, Vector2(2, 2)), Color(1, 1, 1, rng.randf_range(0.01, 0.04)))
+	# puddles catching the light
+	for i in 10:
+		var p := Vector2(rng.randf_range(0, W), rng.randf_range(0, H))
+		Art.ellipse(self, p, rng.randf_range(14, 40), rng.randf_range(4, 10), Color(Color(th["light"][0]), 0.035))
+	# distant lit windows along the screen edges
+	var lc := Color(th["light"][0])
+	for i in 50:
+		var edge := rng.randi() % 4
+		var p: Vector2
+		match edge:
+			0: p = Vector2(rng.randf_range(0, W), rng.randf_range(-20, 20))
+			1: p = Vector2(rng.randf_range(0, W), rng.randf_range(H - 20, H + 20))
+			2: p = Vector2(rng.randf_range(-20, 24), rng.randf_range(0, H))
+			_: p = Vector2(rng.randf_range(W - 24, W + 20), rng.randf_range(0, H))
+		draw_rect(Rect2(p, Vector2(3, 4)), Color(lc, rng.randf_range(0.08, 0.3)))

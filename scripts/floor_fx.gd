@@ -18,7 +18,7 @@ func _draw() -> void:
 	# exit pad
 	var er := Rect2(g.exit_pos - Vector2(15, 15), Vector2(30, 30))
 	var open := g.cleared and g.player.has
-	var ec := Art.CYAN if open else (Color("#ffb000") if g.cleared else Color("#ff2442"))
+	var ec := Color(g.theme.get("accent", "#e8412c")).lightened(0.15) if open else (Color("#ffb000") if g.cleared else Color("#ff2442"))
 	draw_rect(er, Color(ec, (0.25 + p * 0.35) if open else 0.12))
 	draw_rect(er, Color(ec, 0.9 if open else 0.45), false, 2.0)
 	draw_rect(er.grow(-6), Color(ec, 0.5 if open else 0.2), false, 1.0)
@@ -100,5 +100,5 @@ func _draw() -> void:
 		for sx in [-1.0, 1.0]:
 			for sy in [-1.0, 1.0]:
 				var k := tgt.position + Vector2(sx * s, sy * s)
-				draw_line(k, k - Vector2(sx * 8.0, 0), Art.CYAN, 2.5, true)
-				draw_line(k, k - Vector2(0, sy * 8.0), Art.CYAN, 2.5, true)
+				draw_line(k, k - Vector2(sx * 8.0, 0), Color("#ffd98a"), 2.5, true)
+				draw_line(k, k - Vector2(0, sy * 8.0), Color("#ffd98a"), 2.5, true)

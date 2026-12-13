@@ -91,11 +91,17 @@ func _physics_process(_delta: float) -> void:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
 			game.set_state(Game.S.PLAY)
+			var placed := false
 			for e in game.enemies:
-				if e.kind == "s":
-					var spot: Vector2 = e.position + Vector2.from_angle(e.a) * 150.0
+				if e.kind != "s" or placed:
+					continue
+				for k in 16:
+					var ang: float = e.a + (k % 8) * TAU / 8.0
+					var spot: Vector2 = e.position + Vector2.from_angle(ang) * (150.0 if k < 8 else 90.0)
 					if not game.is_wall(spot) and game.los(e.position, spot):
+						e.a = ang
 						game.player.position = spot
+						placed = true
 						break
 			mark = f
 			step = 2

@@ -104,6 +104,12 @@ var pops: Array = []
 var end_info := {}
 var best := {}
 var pal: Array = []
+var theme: Dictionary = {}
+var lamps: Array = []            # [PointLight2D, base energy, flickers]
+var flash_lights: Array = []     # short-lived muzzle / impact lights [light, t, life, energy]
+var player_light: PointLight2D
+static var UNSHADED: CanvasItemMaterial
+static var LIGHT_TEX: GradientTexture2D
 var rng := RandomNumberGenerator.new()
 var cam: Camera2D
 var hud: Hud
@@ -284,6 +290,8 @@ func _process(delta: float) -> void:
 	flash = maxf(0.0, flash - delta * 2.5)
 	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6
 	zoom_kick = maxf(0.0, zoom_kick - delta * 0.5)
+	if world:
+		_update_lights(delta)
 	cam.zoom = Vector2.ONE * (1.0 + zoom_kick)
 	for p in pops:
 		p["t"] += delta
@@ -297,7 +305,7 @@ func _process(delta: float) -> void:
 		if combo_t <= 0.0:
 			_end_combo()
 	var tr := tier()
-	post.set_shader_parameter("aberration", 1.0 + shake * 0.35 + flash * 3.0 + tr * 0.35 + (announce_t * 4.0 if announce_t > 0.0 else 0.0))
+	post.set_shader_parameter("aberration", shake * 0.3 + flash * 3.0 + tr * 0.25 + (announce_t * 4.0 if announce_t > 0.0 else 0.0))
 	post.set_shader_parameter("hue_kick", 0.12 * announce_t if tr >= 4 else 0.0)
 	Sfx.set_intensity(clampf((tr - 2) / 3.0, 0.0, 1.0) if state == S.PLAY else 0.0)
 
@@ -450,6 +458,9 @@ func load_level(i: int) -> void:
 	var data: Dictionary = Levels.DATA[i]
 	var rows: Array = data["map"]
 	pal = Art.BOSS_PALETTE if i == Levels.DATA.size() - 1 else Art.PALETTES[i % Art.PALETTES.size()]
+	theme = Themes.get_theme(data.get("theme", ["docks", "club", "tower", "penthouse"][mini(i / 3, 3)]))
+	lamps = []
+	flash_lights = []
 	grid = []
 	enemies = []
 	bodies = []
@@ -481,7 +492,10 @@ func load_level(i: int) -> void:
 	ripples = []
 	var backdrop := Backdrop.new()
 	world.add_child(backdrop)
-	backdrop.setup(pal)
+	backdrop.setup(theme)
+	var cm := CanvasModulate.new()
+	cm.color = Color(theme["ambient"])
+	world.add_child(cm)
 	floor_layer = Node2D.new()
 	floor_layer.transform = iso_t
 	floor_layer.z_index = -10
@@ -496,6 +510,7 @@ func load_level(i: int) -> void:
 	ffx.game = self
 	floor_layer.add_child(ffx)
 	ffx.z_index = 3
+	ffx.material = unshaded()
 	vis = Node2D.new()
 	vis.y_sort_enabled = true
 	world.add_child(vis)
@@ -508,10 +523,14 @@ func load_level(i: int) -> void:
 	overlay = Overlay.new()
 	overlay.game = self
 	world.add_child(overlay)
+	overlay.material = unshaded()
 	gore = Gore.new()
 	gore.game = self
 	world.add_child(gore)
-	world.add_child(Rain.new())
+	if theme["floor"] == "concrete":
+		var rain := Rain.new()
+		rain.material = unshaded()
+		world.add_child(rain)
 
 	var walls := StaticBody2D.new()
 	walls.collision_layer = 1
@@ -520,15 +539,21 @@ func load_level(i: int) -> void:
 
 	var start := Vector2(48, 48)
 	var foes: Array = []
+	var props_at := {}
+	var lamp_cells: Array = []
 	for r in ROWS:
 		var row: String = rows[r] if r < rows.size() else ""
 		var line: Array = []
 		for c in COLS:
 			var ch := row[c] if c < row.length() else "#"
 			var pos := Vector2(c * T + T / 2.0, r * T + T / 2.0)
-			line.append(1 if ch == "#" else (2 if ch == "D" else 0))
-			if ch == "#":
+			line.append(1 if ch == "#" else (2 if ch == "D" else (3 if ch == "X" or ch == "O" else 0)))
+			if ch == "#" or ch == "X" or ch == "O":
 				astar.set_point_solid(Vector2i(c, r), true)
+			if ch == "X" or ch == "O":
+				props_at[Vector2i(c, r)] = ch
+			elif ch == "L":
+				lamp_cells.append(Vector2i(c, r))
 			elif ch == "P":
 				start = pos
 			elif ch == "E":
@@ -558,11 +583,28 @@ func load_level(i: int) -> void:
 			else:
 				c += 1
 
-	art.setup(grid, pal)
+	art.setup(grid, theme)
 	for r in ROWS:
 		for c in COLS:
 			if grid[r][c] == 2:
 				_make_door(Vector2i(c, r), pal)
+			elif grid[r][c] == 3:
+				var cs3 := CollisionShape2D.new()
+				var rect3 := RectangleShape2D.new()
+				rect3.size = Vector2(T, T)
+				cs3.shape = rect3
+				cs3.position = Vector2(c * T + T / 2.0, r * T + T / 2.0)
+				walls.add_child(cs3)
+				var pt := WallTile.new()
+				pt.game = self
+				pt.c = c
+				pt.r = r
+				pt.th = theme
+				pt.prop = theme[props_at[Vector2i(c, r)]]
+				pt.h = 14.0 if props_at[Vector2i(c, r)] == "X" else 12.0
+				pt.position = iso(Vector2(c * T + T / 2.0, r * T + T / 2.0))
+				vis.add_child(pt)
+	_place_lights(lamp_cells, start)
 	for r in ROWS:
 		for c in COLS:
 			if grid[r][c] != 1:
@@ -571,7 +613,7 @@ func load_level(i: int) -> void:
 			wt.game = self
 			wt.c = c
 			wt.r = r
-			wt.pal = pal
+			wt.th = theme
 			wt.h = 7.0 if r == ROWS - 1 else 20.0
 			wt.open_n = r > 0 and grid[r - 1][c] == 0
 			wt.open_s = r < ROWS - 1 and grid[r + 1][c] == 0
@@ -811,7 +853,7 @@ func _make_door(cell: Vector2i, p: Array) -> void:
 	wt.game = self
 	wt.c = cell.x
 	wt.r = cell.y
-	wt.pal = p
+	wt.th = theme
 	wt.door = true
 	wt.horiz = horiz
 	wt.h = 16.0
@@ -819,6 +861,93 @@ func _make_door(cell: Vector2i, p: Array) -> void:
 	wt.position = iso(body.position)
 	vis.add_child(wt)
 	doors[cell] = {"tile": wt, "body": body, "horiz": horiz}
+
+
+# ---------------------------------------------------------------- lighting
+
+static func unshaded() -> CanvasItemMaterial:
+	if UNSHADED == null:
+		UNSHADED = CanvasItemMaterial.new()
+		UNSHADED.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	return UNSHADED
+
+
+static func light_tex() -> GradientTexture2D:
+	if LIGHT_TEX == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0)])
+		LIGHT_TEX = GradientTexture2D.new()
+		LIGHT_TEX.gradient = g
+		LIGHT_TEX.fill = GradientTexture2D.FILL_RADIAL
+		LIGHT_TEX.fill_from = Vector2(0.5, 0.5)
+		LIGHT_TEX.fill_to = Vector2(1.0, 0.5)
+		LIGHT_TEX.width = 256
+		LIGHT_TEX.height = 256
+	return LIGHT_TEX
+
+
+func add_light(p: Vector2, col: Color, radius: float, energy: float, shadows := true) -> PointLight2D:
+	var l := PointLight2D.new()
+	l.texture = light_tex()
+	l.texture_scale = radius / 128.0
+	l.color = col
+	l.energy = energy
+	l.shadow_enabled = shadows
+	l.shadow_filter = Light2D.SHADOW_FILTER_PCF5
+	l.shadow_filter_smooth = 3.0
+	l.position = iso(p) - Vector2(0, 10)
+	world.add_child(l)
+	return l
+
+
+## Authored lamps ('L' tiles), or ceiling lights spread over the open floor.
+func _place_lights(cells: Array, start: Vector2) -> void:
+	var lc: Array = theme["light"]
+	var spots: Array = []
+	for c in cells:
+		spots.append(Vector2(c.x * T + T / 2.0, c.y * T + T / 2.0))
+	if spots.is_empty():
+		for gy in range(2, ROWS - 1, 5):
+			for gx in range(3, COLS - 1, 6):
+				var best := Vector2.INF
+				for dy in range(-1, 2):
+					for dx in range(-1, 2):
+						var cx := gx + dx
+						var cy := gy + dy
+						if cx > 0 and cy > 0 and cx < COLS - 1 and cy < ROWS - 1 and grid[cy][cx] == 0:
+							best = Vector2(cx * T + T / 2.0, cy * T + T / 2.0)
+				if best != Vector2.INF:
+					spots.append(best)
+	for i in spots.size():
+		var col := Color(lc[i % lc.size()])
+		var l := add_light(spots[i], col, rng.randf_range(170.0, 210.0), 1.05)
+		lamps.append([l, l.energy, rng.randf() < 0.15])
+	player_light = add_light(start, Color("#fff2e0"), 90.0, 0.35, false)
+
+
+func _update_lights(delta: float) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for lp in lamps:
+		if lp[2]:
+			var on := fmod(t * 3.1 + lp[1] * 10.0, 4.0) > 0.25 or randf() < 0.5
+			lp[0].energy = lp[1] * (1.0 if on else 0.35)
+	for fl in flash_lights:
+		fl[1] += delta
+		fl[0].energy = fl[3] * maxf(0.0, 1.0 - fl[1] / fl[2])
+		if fl[1] >= fl[2]:
+			fl[0].queue_free()
+	flash_lights = flash_lights.filter(func(fl): return fl[1] < fl[2])
+	if player_light and is_instance_valid(player_light) and player and is_instance_valid(player):
+		player_light.position = iso(player.position) - Vector2(0, 14)
+
+
+## A brief burst of light: muzzle flashes, impacts, explosions.
+func flash_light(p: Vector2, col: Color, radius: float, energy: float, life: float) -> void:
+	if not world:
+		return
+	var l := add_light(p, col, radius, energy, false)
+	flash_lights.append([l, 0.0, life, energy])
 
 
 func is_door(p: Vector2) -> bool:
@@ -1370,6 +1499,7 @@ func burst(pos: Vector2, color: Color, amount: int, speed: float, life: float, s
 		return
 	var p := CPUParticles2D.new()
 	p.position = iso(pos) - Vector2(0, 16)
+	p.material = unshaded()
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.amount = amount

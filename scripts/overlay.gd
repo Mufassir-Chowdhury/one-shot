@@ -147,7 +147,7 @@ func _draw() -> void:
 		if e.stun > 0.0:
 			for i in 3:
 				var ang := t * 6.0 + i * TAU / 3.0
-				Art.glow_dot(self, top + Vector2(cos(ang) * 11.0, 8.0 + sin(ang) * 4.0), 1.8, Art.CYAN)
+				Art.glow_dot(self, top + Vector2(cos(ang) * 11.0, 8.0 + sin(ang) * 4.0), 1.6, Color("#fff0c8"))
 			continue
 		if e.kind == "B":
 			for i in 3:

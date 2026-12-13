@@ -4,7 +4,12 @@ A fast top-down action game built in **Godot 4.8**. You carry a single bullet. F
 
 ## Look
 
-The camera looks top-down, tilted slightly forward so walls show their front face and characters stand upright: dark rooms with neon edges, a rainy city skyline outside, and a screen pass for bloom, chromatic aberration, scanlines and vignette (`shaders/post.gdshader`). The game itself still runs in flat 2D on a 32 px grid (physics, pathfinding, line of sight). Only the drawing goes through the camera transform (`ISO_X`, `ISO_Y`, `ISO_ORIGIN` in `game.gd`; change those to change the angle):
+Grounded neo-noir: real materials under real light, with one bold accent colour per place. The camera looks top-down, tilted slightly forward so walls show their front face and characters stand upright. The game itself still runs in flat 2D on a 32 px grid (physics, pathfinding, line of sight). Only the drawing goes through the camera transform (`ISO_X`, `ISO_Y`, `ISO_ORIGIN` in `game.gd`; change those to change the angle).
+
+- **Themes** (`scripts/themes.gd`): each level picks a place (or uses `"theme"` in its level data). Docks are sodium-lit concrete and brick with red safety paint and rain; the club is dark wood and magenta; the tower is carpet, plaster and cold office light; the penthouse is marble and gold. A theme sets the floor material, wall finish, accent, lamp colours, ambient darkness and what the `X` / `O` furniture tiles become (crates and barrels, booths and tables, desks and plants, couches).
+- **Lighting**: a `CanvasModulate` darkens the scene to the theme's ambient colour and `PointLight2D` lamps light it back up. Every wall and large prop carries a `LightOccluder2D`, so lamps cast soft shadows across the floor. Place lamps with `L` in a level map, or leave them out and the game hangs a lattice of wall sconces; a few flicker. Muzzle flashes and impacts pop a short flash light. HUD-like world drawing (sight lines, markers, particles) stays unlit.
+- **Characters** wear clothes, not glow: leather jackets and jeans, navy gunner suits, grey riot armour, a butcher's apron, a hi-vis vest, a white suit for the boss. The player is the dark figure in the red scarf that streams behind when you run.
+- **Screen pass** (`shaders/post.gdshader`): bloom on highlights, warm highlights and cool shadows, a soft tone curve, vignette and film grain. Chromatic aberration only kicks in on hits, shots and announcements.
 
 - `floor_layer` holds the floor, blood, bodies, vision cones and sound ripples. It's a node with the camera `Transform2D`, so it draws in world coordinates.
 - `vis` is a y-sorted layer of wall blocks (`WallTile`) and character views (`EntityView`), so you walk in front of and behind walls correctly.
