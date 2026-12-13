@@ -57,7 +57,7 @@ func _draw() -> void:
 		Game.S.PAUSE:
 			draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.05, 0.01, 0.08, 0.75))
 			_center("PAUSED", Game.H / 2.0 - 40, 64, Color.WHITE, Art.TITLE)
-			_center(g.btn("Esc: resume   ·   R: restart room   ·   Q: quit to title   ·   Tab: aim assist", "Start / A: resume   ·   Y: restart room   ·   B: quit to title   ·   Back: aim assist", "Options / Cross: resume   ·   Triangle: restart room   ·   Circle: quit to title   ·   Share: aim assist"), Game.H / 2.0 + 10, 16, Color(1, 1, 1, 0.85))
+			_center(g.btn("Esc: resume   ·   R: restart room   ·   Q: quit to title   ·   Tab: aim assist   ·   F11: fullscreen", "Start / A: resume   ·   Y: restart room   ·   B: quit to title   ·   Back: aim assist", "Options / Cross: resume   ·   Triangle: restart room   ·   Circle: quit to title   ·   Share: aim assist"), Game.H / 2.0 + 10, 16, Color(1, 1, 1, 0.85))
 			_center("Aim assist " + ("on" if g.aim_assist else "off"), Game.H / 2.0 + 40, 16, Art.CYAN)
 	if g.toast_t > 0.0:
 		var al := minf(1.0, g.toast_t)

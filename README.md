@@ -33,6 +33,7 @@ Movement and stick aim use screen directions (W is up on screen). The mouse aims
 | Confirm in menus | Click / Enter | A / Start | Cross / Options |
 | Aim assist on/off | Tab | Back | Share |
 | Music on/off | M | | |
+| Fullscreen on/off (desktop) | F11 | | |
 
 ### Controllers
 

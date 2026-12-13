@@ -153,6 +153,7 @@ func _setup_input() -> void:
 	_act("restart", [_k(KEY_R), _jb(JOY_BUTTON_Y)], 0.5)
 	_act("assist", [_k(KEY_TAB), _jb(JOY_BUTTON_BACK)], 0.5)
 	_act("music", [_k(KEY_M)], 0.5)
+	_act("fullscreen", [_k(KEY_F11)], 0.5)
 	_act("confirm", [_k(KEY_ENTER), _jb(JOY_BUTTON_A)], 0.5)
 	_act("pause", [_k(KEY_ESCAPE), _k(KEY_P), _jb(JOY_BUTTON_START)], 0.5)
 	_act("back", [_k(KEY_Q), _jb(JOY_BUTTON_B)], 0.5)
@@ -346,6 +347,27 @@ func _handle_menu_input() -> void:
 			pop(player.position + Vector2(0, -30), "AIM ASSIST " + ("ON" if aim_assist else "OFF"), Art.CYAN)
 	if Input.is_action_just_pressed("music"):
 		Sfx.toggle_music()
+	if Input.is_action_just_pressed("fullscreen"):
+		set_fullscreen(not is_fullscreen())
+
+
+func is_fullscreen() -> bool:
+	var m := DisplayServer.window_get_mode()
+	return m == DisplayServer.WINDOW_MODE_FULLSCREEN or m == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+## Desktop builds start fullscreen; F11 toggles and the choice is remembered.
+func set_fullscreen(on: bool, save := true) -> void:
+	if OS.has_feature("web") or DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
+	if not on:
+		var scr := DisplayServer.window_get_current_screen()
+		var size := Vector2i(1344, 768)
+		DisplayServer.window_set_size(size)
+		DisplayServer.window_set_position(DisplayServer.screen_get_position(scr) + (DisplayServer.screen_get_size(scr) - size) / 2)
+	if save:
+		_save_best()
 
 
 func set_mode(m: int) -> void:
@@ -1034,6 +1056,8 @@ func _load_best() -> void:
 		if bests.is_empty() and not old.is_empty():
 			bests["ASSAULT"] = old
 		mode = clampi(int(cf.get_value("run", "mode", 0)), 0, MODES.size() - 1)
+		if not bool(cf.get_value("display", "fullscreen", true)):
+			set_fullscreen.call_deferred(false, false)
 	best = bests.get(MODES[mode]["name"], {})
 
 
@@ -1041,4 +1065,6 @@ func _save_best() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("run", "bests", bests)
 	cf.set_value("run", "mode", mode)
+	if not OS.has_feature("web") and DisplayServer.get_name() != "headless":
+		cf.set_value("display", "fullscreen", is_fullscreen())
 	cf.save("user://best.cfg")
