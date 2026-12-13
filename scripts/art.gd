@@ -28,6 +28,7 @@ const LOOK := {
 	"s": ["#0f2418", "#39ff88"],
 	"h": ["#0e1a33", "#3da5ff"],
 	"B": ["#2a2208", "#ffd23d"],
+	"b": ["#3a1610", "#ff8a00"],
 }
 
 
@@ -61,6 +62,9 @@ static func glow_dot(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
 
 
 ## Upright humanoid. dir = screen-space facing (unit). Origin = feet.
+## Options: scale, alpha, body, trim, ghost, gun, shield, held ("bat"/"pipe"),
+## move (screen-space velocity, length 0..1 = share of top speed),
+## swing (0..1 melee progress), stun (seconds left).
 static func figure(ci: CanvasItem, dir: Vector2, walk: float, kind: String, o := {}) -> void:
 	var s: float = o.get("scale", 1.0)
 	var a: float = o.get("alpha", 1.0)
@@ -68,59 +72,200 @@ static func figure(ci: CanvasItem, dir: Vector2, walk: float, kind: String, o :=
 	var trim: Color = o.get("trim", trim_of(kind))
 	body.a *= a
 	trim.a *= a
-	var dark := Color(INK, 0.85 * a)
-	var skin := Color("#e9c3a6", a) if kind != "p" else Color("#f3d6c6", a)
+	var dark := Color(INK, 0.9 * a)
+	var pants := Color(body.darkened(0.45), a)
+	var boot := Color("#07060b", a)
+	var skin := Color("#e2b493", a) if kind != "p" else Color("#f3d6c6", a)
+	var mv: Vector2 = o.get("move", Vector2.ZERO)
+	var spd := clampf(mv.length(), 0.0, 1.0)
+	var md := mv / mv.length() if spd > 0.05 else dir
+	var swing: float = o.get("swing", -1.0)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2(s, s))
 	if not o.get("ghost", false):
 		ellipse(ci, Vector2.ZERO, 12, 5, Color(0, 0, 0, 0.5 * a))
 	var side := Vector2(-dir.y, dir.x)
-	var sw := sin(walk) * 3.2
-	var hip := Vector2(0, -12)
-	ci.draw_line(hip + Vector2(-3, 0), Vector2(-4, -1) + dir * sw, dark, 4.0, true)
-	ci.draw_line(hip + Vector2(3, 0), Vector2(4, -1) - dir * sw, dark, 4.0, true)
+	var bob := -absf(sin(walk)) * 1.8 * spd
+	var lean := md * 2.2 * spd + (dir * 2.5 if swing >= 0.0 else Vector2.ZERO)
+	var hip := Vector2(0, -13 + bob)
+	# legs: feet step along the movement direction, lift on the forward swing
+	for k in [-1.0, 1.0]:
+		var ph: float = walk + (0.0 if k < 0.0 else PI)
+		var foot := Vector2(k * 3.6, 0) + md * sin(ph) * 6.5 * spd
+		foot.y -= maxf(0.0, cos(ph)) * 3.2 * spd
+		var h := hip + Vector2(k * 3.0, 0)
+		var knee := (h + foot) * 0.5 + md * (1.5 + 1.5 * spd) + Vector2(k * 0.6, -1.0)
+		ci.draw_line(h, knee, pants, 4.4, true)
+		ci.draw_line(knee, foot + Vector2(0, -2), pants, 3.8, true)
+		var toe := foot + Vector2(0, -1.2) + Vector2(md.x * 3.0, md.y * 1.5)
+		ci.draw_line(foot + Vector2(-md.x, -1.2), toe, boot, 4.0, true)
 	var behind := dir.y < -0.15
 	if behind:
-		_held(ci, dir, side, kind, trim, dark, o)
-	var torso := PackedVector2Array([Vector2(-7, -11), Vector2(7, -11), Vector2(9, -25), Vector2(-9, -25)])
+		_arms(ci, dir, side, md, spd, walk, lean, bob, kind, body, skin, trim, dark, o)
+	# coat tails (player) flap behind against the movement
+	if kind == "p" or kind == "B":
+		var tail := -md * (3.0 + 4.0 * spd) + Vector2(0, 2)
+		var coat := PackedVector2Array([hip + Vector2(-6, -1), hip + Vector2(6, -1), hip + Vector2(7, 8) + tail, hip + Vector2(-7, 8) + tail])
+		ci.draw_colored_polygon(coat, body.darkened(0.2))
+		ci.draw_line(coat[2], coat[3], Color(trim, 0.6 * trim.a), 1.2, true)
+	# torso: tapered jacket, shaded on the side facing away from the light
+	var t0 := hip + Vector2(0, 1)
+	var t1 := Vector2(0, -26 + bob) + lean
+	var w0 := 6.5 if kind != "b" else 9.0
+	var w1 := 9.5 if kind != "b" else 14.0
+	var torso := PackedVector2Array([t0 + Vector2(-w0, 0), t0 + Vector2(w0, 0), t1 + Vector2(w1, 0), t1 + Vector2(-w1, 0)])
 	ci.draw_colored_polygon(torso, body)
+	var shade := PackedVector2Array([t0 + Vector2(-w0, 0), t0 + Vector2(-1, 0), t1 + Vector2(-2, 0), t1 + Vector2(-w1, 0)])
+	ci.draw_colored_polygon(shade, Color(0, 0, 0, 0.22 * a))
 	ci.draw_polyline(PackedVector2Array([torso[0], torso[1], torso[2], torso[3], torso[0]]), dark, 1.2, true)
-	# neon trim down the jacket, shifted toward the facing side
-	ci.draw_line(Vector2(dir.x * 4.0, -12), Vector2(dir.x * 5.0, -24), trim, 2.0, true)
-	ci.draw_line(Vector2(-9, -25), Vector2(9, -25), trim, 1.5, true)
-	var head := Vector2(0, -31)
-	ci.draw_circle(head, 6.0, skin)
-	ci.draw_arc(head, 6.0, 0, TAU, 16, dark, 1.0, true)
-	if dir.y > -0.35:
-		var v := head + Vector2(dir.x * 2.5, 0.5)
-		ci.draw_line(v - Vector2(4.5, 0), v + Vector2(4.5, 0), Color(trim, trim.a * 0.35), 6.0, true)
-		ci.draw_line(v - Vector2(4.5, 0), v + Vector2(4.5, 0), trim, 2.5, true)
-	else:
-		ci.draw_circle(head + Vector2(0, -1), 5.0, Color(INK, 0.9 * a))
-	if kind == "p":
-		var m := Color(PINK, a)
-		for i in 5:
-			var x := -4.0 + i * 2.0
-			ci.draw_line(head + Vector2(x, -4), head + Vector2(x + dir.x, -11 + absf(x) * 0.6), m, 2.2, true)
-	elif kind == "B":
-		ci.draw_line(head + Vector2(-7, -5), head + Vector2(7, -5), trim, 2.5, true)
+	# belt and buckle
+	var belt := t0.lerp(t1, 0.12)
+	ci.draw_line(belt + Vector2(-w0 - 0.5, 0), belt + Vector2(w0 + 0.5, 0), dark, 2.2, true)
 	if not behind:
-		_held(ci, dir, side, kind, trim, dark, o)
+		ci.draw_rect(Rect2(belt + Vector2(dir.x * 2.0 - 1.5, -1.2), Vector2(3, 2.4)), Color(trim, 0.9 * trim.a))
+		# neon seam down the jacket front, collar
+		ci.draw_line(t0.lerp(t1, 0.2) + Vector2(dir.x * 3.0, 0), t1 + Vector2(dir.x * 4.0, 1.5), trim, 1.6, true)
+		ci.draw_line(t1 + Vector2(-3.5, 0), t1 + Vector2(0, 3) + Vector2(dir.x, 0), Color(body.lightened(0.25), a), 1.5, true)
+		ci.draw_line(t1 + Vector2(3.5, 0), t1 + Vector2(0, 3) + Vector2(dir.x, 0), Color(body.lightened(0.25), a), 1.5, true)
+	else:
+		ci.draw_line(t0.lerp(t1, 0.3), t1 + Vector2(0, 2), Color(trim, 0.35 * trim.a), 1.2, true)
+	ci.draw_line(t1 + Vector2(-w1, 0), t1 + Vector2(w1, 0), trim, 1.5, true)
+	if kind == "h" or kind == "b":
+		for k in [-1.0, 1.0]:
+			ellipse(ci, t1 + Vector2(k * (w1 - 1.0), 0.5), 4.5, 3.0, Color(body.lightened(0.15), a))
+			ci.draw_arc(t1 + Vector2(k * (w1 - 1.0), 0.5), 4.0, PI, TAU, 8, trim, 1.0, true)
+	_head(ci, t1 + Vector2(0, -6) + lean * 0.3, dir, kind, skin, trim, dark, body, a)
+	if not behind:
+		_arms(ci, dir, side, md, spd, walk, lean, bob, kind, body, skin, trim, dark, o)
+	var stun: float = o.get("stun", 0.0)
+	if stun > 0.0:
+		var hp := t1 + Vector2(0, -16)
+		var tt := Time.get_ticks_msec() / 1000.0
+		for i in 3:
+			var ang := tt * 5.0 + i * TAU / 3.0
+			glow_dot(ci, hp + Vector2(cos(ang) * 8.0, sin(ang) * 3.0), 1.4, Color(BULLET, a))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-static func _held(ci: CanvasItem, dir: Vector2, side: Vector2, kind: String, trim: Color, dark: Color, o: Dictionary) -> void:
-	var sh := Vector2(0, -20) + side * 5.0
+static func _head(ci: CanvasItem, head: Vector2, dir: Vector2, kind: String, skin: Color, trim: Color, dark: Color, body: Color, a: float) -> void:
+	ci.draw_line(head + Vector2(0, 3), head + Vector2(0, 6), Color(skin.darkened(0.2), a), 3.0, true)
+	var r := 5.6 if kind != "b" else 6.2
+	ci.draw_circle(head, r, skin)
+	ci.draw_arc(head, r, 0, TAU, 18, dark, 1.0, true)
+	var front := dir.y > -0.35
+	var fx := dir.x * 2.4
+	var hair := Color(INK, 0.95 * a)
+	match kind:
+		"p":
+			# shaved sides, pink mohawk, mirrored shades
+			ci.draw_arc(head, r - 0.5, PI * 1.05, PI * 1.95, 10, hair, 2.0, true)
+			var m := Color(PINK, a)
+			for i in 6:
+				var x := -4.5 + i * 1.8
+				ci.draw_line(head + Vector2(x, -4), head + Vector2(x + dir.x * 1.5, -11.5 + absf(x) * 0.7), m, 2.0, true)
+		"g":
+			# beanie
+			ci.draw_colored_polygon(_cap(head, r, 0.15), Color(body.lightened(0.1), a))
+			ci.draw_line(head + Vector2(-r, -1.5), head + Vector2(r, -1.5), trim, 1.6, true)
+		"s":
+			# tactical helmet with a brim toward the facing side
+			ci.draw_colored_polygon(_cap(head, r + 1.0, 0.0), Color("#1c2b22", a))
+			ci.draw_line(head + Vector2(-r - 1, -1), head + Vector2(r + 1, -1) + Vector2(dir.x * 3.0, 0), Color("#0b130e", a), 2.0, true)
+		"h":
+			ci.draw_colored_polygon(_cap(head, r + 1.4, -0.2), Color("#16243f", a))
+			ci.draw_arc(head, r + 1.4, PI, TAU, 12, trim, 1.2, true)
+		"b":
+			# shaved head, scar, gas mask
+			ci.draw_line(head + Vector2(-2, -5), head + Vector2(1, -1), Color("#8a4a3a", a), 1.2, true)
+		"B":
+			ci.draw_line(head + Vector2(-7, -5), head + Vector2(7, -5), trim, 2.5, true)
+			ci.draw_line(head + Vector2(-5, -5), head + Vector2(-3, -9), trim, 2.0, true)
+			ci.draw_line(head + Vector2(0, -5), head + Vector2(0, -10), trim, 2.0, true)
+			ci.draw_line(head + Vector2(5, -5), head + Vector2(3, -9), trim, 2.0, true)
+	if front:
+		var v := head + Vector2(fx, 0.5)
+		if kind == "b":
+			ellipse(ci, v + Vector2(0, 2), 4.5, 3.2, Color("#202024", a))
+			glow_dot(ci, v + Vector2(-2, 1.5), 0.9, trim)
+			glow_dot(ci, v + Vector2(2, 1.5), 0.9, trim)
+		elif kind == "h":
+			ci.draw_rect(Rect2(v + Vector2(-5, -2), Vector2(10, 6)), Color(trim, 0.35 * trim.a))
+			ci.draw_line(v + Vector2(-5, 0), v + Vector2(5, 0), trim, 1.2, true)
+		else:
+			ci.draw_line(v - Vector2(4.3, 0), v + Vector2(4.3, 0), Color(trim, trim.a * 0.35), 5.5, true)
+			ci.draw_line(v - Vector2(4.3, 0), v + Vector2(4.3, 0), trim, 2.2, true)
+			ci.draw_line(v + Vector2(-1.5, 3.5), v + Vector2(1.5, 3.5), Color(INK, 0.5 * a), 1.0, true)
+	elif kind != "b" and kind != "s" and kind != "h":
+		ci.draw_circle(head + Vector2(0, -1), 4.8, Color(INK, 0.9 * a))
+
+
+static func _cap(head: Vector2, r: float, low: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 11:
+		var t := PI + PI * i / 10.0
+		pts.append(head + Vector2(cos(t) * r, sin(t) * r))
+	pts.append(head + Vector2(r, r * low))
+	pts.append(head + Vector2(-r, r * low))
+	return pts
+
+
+static func _arms(ci: CanvasItem, dir: Vector2, side: Vector2, md: Vector2, spd: float, walk: float, lean: Vector2, bob: float, kind: String, body: Color, skin: Color, trim: Color, dark: Color, o: Dictionary) -> void:
+	var w := 9.0 if kind != "b" else 13.5
+	var sh_l := Vector2(-w, -24 + bob) + lean
+	var sh_r := Vector2(w, -24 + bob) + lean
+	var sleeve := Color(body.darkened(0.1), body.a)
+	var swing: float = o.get("swing", -1.0)
+	var held: String = o.get("held", "")
+	if swing >= 0.0:
+		# blade arm sweeps across the facing direction
+		var k := ease(clampf(swing, 0.0, 1.0), 0.4)
+		var ang := dir.angle() + lerpf(-1.9, 1.5, k)
+		var c := Vector2(0, -21 + bob) + lean
+		var hand := c + Vector2.from_angle(ang) * 13.0
+		_limb(ci, sh_r if dir.x >= 0.0 else sh_l, hand, sleeve, skin)
+		_limb(ci, sh_l if dir.x >= 0.0 else sh_r, c + dir * 6.0 + Vector2(0, 3), sleeve, skin)
+		var tip := hand + Vector2.from_angle(ang) * 20.0
+		ci.draw_line(hand, tip, Color(trim, 0.3 * trim.a), 5.0, true)
+		ci.draw_line(hand, tip, Color(1, 1, 1, 0.95 * body.a), 1.8, true)
+		ci.draw_line(hand - Vector2.from_angle(ang) * 3.0, hand + Vector2.from_angle(ang) * 1.0, dark, 3.0, true)
+		return
 	if o.get("gun", false):
-		var tip := sh + dir * 17.0
-		ci.draw_line(sh, tip, dark, 4.0, true)
-		ci.draw_circle(tip, 1.6, trim)
+		var grip := Vector2(0, -19 + bob) + lean + dir * 10.0 + side * 1.5
+		_limb(ci, sh_r, grip, sleeve, skin)
+		_limb(ci, sh_l, grip + dir * 2.0, sleeve, skin)
+		var tip := grip + dir * (14.0 if kind != "B" else 18.0)
+		ci.draw_line(grip - dir * 2.0, tip, dark, 4.0, true)
+		ci.draw_line(grip + dir * 2.0 + Vector2(0, -1.5), tip + Vector2(0, -1.5), Color(trim, 0.7 * trim.a), 1.0, true)
+		ci.draw_line(grip, grip + Vector2(0, 3.5), dark, 2.5, true)
+		ci.draw_circle(tip, 1.4, trim)
 	else:
-		ci.draw_line(sh, sh + dir * 9.0 + Vector2(0, 4), dark, 3.5, true)
+		# arms swing against the legs; a held weapon rests in the leading hand
+		for kk in [-1.0, 1.0]:
+			var sh: Vector2 = sh_l if kk < 0.0 else sh_r
+			var sw: float = sin(walk + (PI if kk < 0.0 else 0.0)) * 4.5 * spd
+			var hand: Vector2 = sh + Vector2(kk * 1.5, 11.0) + md * sw
+			_limb(ci, sh, hand, sleeve, skin)
+			if kk > 0.0 and held != "":
+				var hd := (dir + Vector2(0, 0.6)).normalized()
+				var end := hand + hd * (16.0 if held == "bat" else 13.0)
+				ci.draw_line(hand - hd * 2.0, end, Color("#3a2a20", body.a) if held == "bat" else Color("#6c7380", body.a), 3.4 if held == "bat" else 2.6, true)
+				ci.draw_line(hand + hd * 6.0, end, Color(trim, 0.5 * trim.a), 1.0, true)
 	if o.get("shield", false):
-		var c := Vector2(0, -17) + dir * 14.0
-		var p := PackedVector2Array([c + side * 12 + Vector2(0, -11), c - side * 12 + Vector2(0, -11), c - side * 12 + Vector2(0, 10), c + side * 12 + Vector2(0, 10)])
+		var c2 := Vector2(0, -17 + bob) + dir * 14.0
+		var p := PackedVector2Array([c2 + side * 12 + Vector2(0, -12), c2 - side * 12 + Vector2(0, -12), c2 - side * 12 + Vector2(0, 11), c2 + side * 12 + Vector2(0, 11)])
 		ci.draw_colored_polygon(p, Color(trim, 0.28 * trim.a))
 		ci.draw_polyline(PackedVector2Array([p[0], p[1], p[2], p[3], p[0]]), trim, 2.0, true)
+		ci.draw_line(c2 + Vector2(0, -6), c2 + Vector2(0, 5), Color(trim, 0.6 * trim.a), 1.0, true)
+		ci.draw_line(c2 + side * 8 + Vector2(0, -8), c2 + side * 4 + Vector2(0, -8), Color(1, 1, 1, 0.5 * trim.a), 1.0, true)
+
+
+## Two-segment arm with an elbow that bends outward and a bare hand.
+static func _limb(ci: CanvasItem, sh: Vector2, hand: Vector2, sleeve: Color, skin: Color) -> void:
+	var mid := (sh + hand) * 0.5
+	var out := Vector2(sign(sh.x) * 2.0, 1.5)
+	var elbow := mid + out
+	ci.draw_line(sh, elbow, sleeve, 3.6, true)
+	ci.draw_line(elbow, hand, sleeve, 3.2, true)
+	ci.draw_circle(hand, 1.9, skin)
 
 
 ## Cyber hound. Origin = feet.
@@ -132,14 +277,24 @@ static func hound(ci: CanvasItem, dir: Vector2, walk: float, o := {}) -> void:
 	var dark := Color(INK, 0.85 * a)
 	ellipse(ci, Vector2.ZERO, 15, 6, Color(0, 0, 0, 0.5 * a))
 	var side := Vector2(-dir.y, dir.x)
-	var sw := sin(walk * 1.6) * 4.0
+	var mv: Vector2 = o.get("move", Vector2.ZERO)
+	var spd := clampf(mv.length(), 0.0, 1.0)
+	var sw := sin(walk * 1.6) * 5.0 * spd
 	for k in [-1.0, 1.0]:
 		for j in [-1.0, 1.0]:
 			var hip: Vector2 = Vector2(0, -10) + dir * (7.0 * k) + side * (3.0 * j)
-			ci.draw_line(hip, Vector2(0, 0) + dir * (7.0 * k + sw * j * k) + side * (3.0 * j), dark, 2.5, true)
+			var ph: float = sw * (j if k > 0.0 else -j)
+			var foot: Vector2 = dir * (7.0 * k + ph) + side * (3.0 * j) + Vector2(0, -maxf(0.0, ph) * 0.5)
+			var knee: Vector2 = (hip + foot) * 0.5 + dir * (2.0 * -k)
+			ci.draw_line(hip, knee, dark, 2.8, true)
+			ci.draw_line(knee, foot, dark, 2.2, true)
 	var b0 := Vector2(0, -11)
-	var spine := PackedVector2Array([b0 - dir * 11 + Vector2(0, -3), b0 + dir * 9 + Vector2(0, -4), b0 + dir * 9 + Vector2(0, 3), b0 - dir * 11 + Vector2(0, 3)])
+	var wv := side * 4.5    # body width, always visible from above
+	var spine := PackedVector2Array([b0 - dir * 11 + wv, b0 + dir * 9 + wv * 1.1, b0 + dir * 9 - wv * 1.1, b0 - dir * 11 - wv])
 	ci.draw_colored_polygon(spine, body)
+	for i in 3:
+		var q := b0 - dir * (5.0 - i * 4.0)
+		ci.draw_line(q + wv * 0.8, q - wv * 0.8, Color(0, 0, 0, 0.35 * a), 1.0, true)
 	ci.draw_line(b0 - dir * 10 + Vector2(0, -3), b0 + dir * 8 + Vector2(0, -4), trim, 1.5, true)
 	var head := b0 + dir * 13 + Vector2(0, -4)
 	ci.draw_circle(head, 5.0, body)

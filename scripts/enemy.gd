@@ -414,11 +414,14 @@ func draw_view(ci: CanvasItem) -> void:
 	if hurt > 0.0:
 		o["body"] = Color.WHITE
 	if kind == "d":
+		o["move"] = game.iso_t.basis_xform(velocity / maxf(game.ts, 0.05)) / maxf(sp, 1.0)
 		Art.hound(ci, dir, walk, o)
 		return
 	o["gun"] = kind == "s" or kind == "B"
 	o["shield"] = kind == "h" and stun <= 0.0
+	o["held"] = "bat" if kind == "g" else ""
 	o["scale"] = 1.6 if kind == "B" else 1.0
+	o["move"] = game.iso_t.basis_xform(velocity / maxf(game.ts, 0.05)) / maxf(sp, 1.0)
 	if stun > 0.0:
-		o["alpha"] = 0.8
+		o["stun"] = stun
 	Art.figure(ci, dir, walk, kind, o)

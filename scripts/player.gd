@@ -151,7 +151,10 @@ func draw_view(ci: CanvasItem) -> void:
 	if not alive:
 		return
 	var al := 0.75 if (dash_t > 0.0 or inv > 0.0) else 1.0
-	Art.figure(ci, game.iso_dir(aim), walk, "p", {"gun": melee_t < 0.0, "alpha": al})
+	var o := {"gun": melee_t < 0.0, "alpha": al, "move": game.iso_t.basis_xform(move_vel) / SPEED}
+	if melee_t >= 0.0:
+		o["swing"] = melee_t / MELEE_TIME
+	Art.figure(ci, game.iso_dir(aim), walk, "p", o)
 
 
 func pickup_radius() -> float:
