@@ -19,6 +19,11 @@ func _center(s: String, y: float, size: int, col: Color, f: Font = Art.FONT) -> 
 	_txt(s, Vector2(0, y), size, col, HORIZONTAL_ALIGNMENT_CENTER, Game.W, f)
 
 
+func _hint(g: Game) -> String:
+	var h: String = Levels.DATA[g.lvl]["hint"]
+	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross"))
+
+
 static func fmt(t: float) -> String:
 	var m := int(t / 60.0)
 	return "%d:%04.1f" % [m, t - m * 60.0]
@@ -40,13 +45,23 @@ func _draw() -> void:
 			draw_rect(Rect2(0, Game.H / 2.0 - 90, Game.W, 170), Color(0, 0, 0, 0.66))
 			_center("ROOM %d OF %d" % [g.lvl + 1, Levels.DATA.size()], Game.H / 2.0 - 52, 18, Art.CYAN)
 			_center(String(Levels.DATA[g.lvl]["name"]).to_upper(), Game.H / 2.0 + 10, 52, Color.WHITE, Art.TITLE)
-			_center(Levels.DATA[g.lvl]["hint"], Game.H / 2.0 + 52, 17, Art.BULLET)
+			_center(_hint(g), Game.H / 2.0 + 52, 17, Art.BULLET)
 		Game.S.DEAD:
 			draw_rect(Rect2(0, Game.H / 2.0 - 70, Game.W, 130), Color(0.23, 0, 0.06, 0.66))
 			_center("DEAD", Game.H / 2.0 + 10, 64, Art.PINK, Art.TITLE)
-			_center("R, click or (Y) to retry the room", Game.H / 2.0 + 44, 18, Color.WHITE)
+			_center(g.btn("Press R or click to retry the room", "Press A or Y to retry the room", "Press Cross or Triangle to retry the room"), Game.H / 2.0 + 44, 18, Color.WHITE)
 		Game.S.END:
 			_end(g)
+		Game.S.PAUSE:
+			draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.05, 0.01, 0.08, 0.75))
+			_center("PAUSED", Game.H / 2.0 - 40, 64, Color.WHITE, Art.TITLE)
+			_center(g.btn("Esc: resume   ·   R: restart room   ·   Q: quit to title   ·   Tab: aim assist", "Start / A: resume   ·   Y: restart room   ·   B: quit to title   ·   Back: aim assist", "Options / Cross: resume   ·   Triangle: restart room   ·   Circle: quit to title   ·   Share: aim assist"), Game.H / 2.0 + 10, 16, Color(1, 1, 1, 0.85))
+			_center("Aim assist " + ("on" if g.aim_assist else "off"), Game.H / 2.0 + 40, 16, Art.CYAN)
+	if g.toast_t > 0.0:
+		var al := minf(1.0, g.toast_t)
+		var tw := Art.FONT.get_string_size(g.toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 28.0
+		draw_rect(Rect2(Game.W / 2.0 - tw / 2.0, 64, tw, 26), Color(0, 0, 0, 0.75 * al))
+		_txt(g.toast_text, Vector2(0, 82), 15, Color(Art.CYAN, al), HORIZONTAL_ALIGNMENT_CENTER, Game.W)
 
 
 func _bar(g: Game, t: float) -> void:
@@ -67,9 +82,9 @@ func _bar(g: Game, t: float) -> void:
 		draw_rect(Rect2(14, y + 5, 22, 10), Color(1, 1, 1, 0.45), false, 2.0)
 	var blink := Art.PINK if sin(t * 10.0) > 0.0 else Color.WHITE
 	_txt("LOADED" if has else "EMPTY · GET IT", Vector2(46, y + 16), 15, Art.BULLET if has else blink)
-	_txt("AIM ASSIST " + ("ON" if g.aim_assist else "OFF") + "  [TAB]", Vector2(0, Game.H - 10), 12, Color(1, 1, 1, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 10)
+	_txt("AIM ASSIST " + ("ON" if g.aim_assist else "OFF") + "  [" + g.btn("TAB", "BACK", "SHARE") + "]   PAUSE [" + g.btn("ESC", "START", "OPTIONS") + "]", Vector2(0, Game.H - 10), 12, Color(1, 1, 1, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 10)
 
-	var hint: String = Levels.DATA[g.lvl]["hint"]
+	var hint := _hint(g)
 	if g.state == Game.S.PLAY and g.lvl_t < 7.0 and hint != "":
 		var al := minf(1.0, 7.0 - g.lvl_t)
 		var w := Art.FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 30.0
@@ -104,10 +119,10 @@ func _title(g: Game, t: float) -> void:
 	if not g.best.is_empty():
 		_center("Best: %d pts · %s · %d deaths" % [int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"])], 246, 16, Art.CYAN)
 	_center("Keyboard + mouse:  WASD move · aim with mouse · click fire · Space/Shift/right-click dash · R restart · Tab aim assist · M music", 300, 13, Color(1, 1, 1, 0.75))
-	_center("Gamepad:  left stick move · right stick aim · RT/RB fire · A/LB dash · Y restart · Back aim assist", 322, 13, Color(1, 1, 1, 0.75))
+	_center("Controller:  left stick move · right stick aim · RT/RB fire · A/LB dash · Y restart · Start pause · Back aim assist", 322, 13, Color(1, 1, 1, 0.75))
 	_center("Guards only hear what's close. Stay out of their sight cones.", 350, 14, Color(1, 1, 1, 0.75))
 	if sin(t * 5.0) > -0.3:
-		_center("CLICK OR PRESS START", 420, 24, Art.BULLET, Art.TITLE)
+		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 420, 24, Art.BULLET, Art.TITLE)
 
 
 func _end(g: Game) -> void:
@@ -124,4 +139,4 @@ func _end(g: Game) -> void:
 		_center("Best run: %d pts · %s" % [int(prev["score"]), fmt(float(prev["time"]))], 336, 18, Art.BULLET)
 	_center("S: under 4:00 with 3 deaths or fewer · A: under 5:30 with 8 or fewer", 372, 15, Color("#c9a9d4"))
 	if g.st > 1.2:
-		_center("Click or press Start to run it again", 430, 20, Color.WHITE)
+		_center(g.btn("Click or press Enter to run it again", "Press A or Start to run it again", "Press Cross or Options to run it again"), 430, 20, Color.WHITE)

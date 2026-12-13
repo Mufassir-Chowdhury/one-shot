@@ -4,21 +4,32 @@ A fast top-down action game built in **Godot 4.8**. You carry a single bullet. F
 
 ## Play
 
-- **Browser:** pushed to `main`, the game is exported to the web and deployed to GitHub Pages by the workflow in `.github/workflows/build.yml`. Turn it on once under *Settings → Pages → Build and deployment → Source: GitHub Actions*.
-- **Desktop:** each workflow run uploads Windows and Linux builds as artifacts.
+- **Windows / Linux:** every push runs `.github/workflows/build.yml`, which tests the game and uploads `one-shot-windows` and `one-shot-linux` builds. Open the run under the *Actions* tab and download them from *Artifacts*. The game is packed into the single executable.
+- **Web:** the same run uploads a `one-shot-web` build. Serve that folder from any static web server.
 - **From source:** open the folder in Godot 4.8 and press F5.
 
 ## Controls
 
-| | Keyboard and mouse | Gamepad |
-|---|---|---|
-| Move | WASD / arrows | Left stick |
-| Aim | Mouse | Right stick |
-| Fire | Left click | RT / RB |
-| Dash (knocks enemies down) | Space, Shift, right click | A / LB |
-| Restart room | R | Y |
-| Aim assist on/off | Tab | Back |
-| Music on/off | M | |
+| | Keyboard and mouse | Xbox-style controller | PlayStation controller |
+|---|---|---|---|
+| Move | WASD / arrows | Left stick / D-pad | Left stick / D-pad |
+| Aim | Mouse | Right stick (or move direction) | Right stick (or move direction) |
+| Fire | Left click | RT / RB | R2 / R1 |
+| Dash (knocks enemies down) | Space, Shift, right click | A / LB / LT | Cross / L1 / L2 |
+| Pause | Esc / P | Start | Options |
+| Restart room | R | Y | Triangle |
+| Quit to title (from pause) | Q | B | Circle |
+| Confirm in menus | Click / Enter | A / Start | Cross / Options |
+| Aim assist on/off | Tab | Back | Share |
+| Music on/off | M | | |
+
+### Controllers
+
+Controllers work everywhere, menus included, with no keyboard needed. The game switches between keyboard and controller automatically, whichever you last touched, and its on-screen prompts follow: Xbox labels, or PlayStation labels when the controller's name says it's a Sony pad.
+
+- Controllers can be plugged in or unplugged at any time. If the controller you're using disconnects mid-room, the game pauses.
+- Rumble on shots, kills, knockdowns, boss hits and deaths.
+- With aim assist on, stick aim bends a few degrees toward the enemy it has locked onto, and the lock-on cone is wider than with a mouse.
 
 ## How the guards think
 

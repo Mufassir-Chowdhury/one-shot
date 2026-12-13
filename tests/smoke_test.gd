@@ -1,6 +1,7 @@
 extends Node
 ## Headless smoke test:  godot --headless res://tests/smoke_test.tscn
 ## Drives the real game through its systems and exits non-zero on failure:
+##   0. a controller alone can start, skip the intro, aim, fire and pause
 ##   1. aim assist locks on, a piercing shot drops a line of guards,
 ##      and a guard out of earshot keeps standing watch
 ##   2. a gunner who sees the player hunts and kills them
@@ -8,7 +9,7 @@ extends Node
 
 var game: Game
 var f := 0          # physics frames
-var step := 0
+var step := 20
 var mark := 0
 var last_lvl := -1
 var failures: Array = []
@@ -30,8 +31,10 @@ func _states() -> Array:
 func _physics_process(_delta: float) -> void:
 	f += 1
 	match step:
+		20:
+			_pad_flow()
 		0:
-			if f == 5:
+			if f == mark + 5:
 				game.start_run()
 				game.load_level(1)
 				game.set_state(Game.S.PLAY)
@@ -86,6 +89,57 @@ func _physics_process(_delta: float) -> void:
 	if f > 20000:
 		failures.append("timed out")
 		_finish()
+
+
+func _btn(b: JoyButton, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = b
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _axis(a: JoyAxis, v: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = a
+	e.axis_value = v
+	Input.parse_input_event(e)
+
+
+func _expect(cond: bool, what: String) -> void:
+	if not cond:
+		failures.append(what)
+	print(("  ok   " if cond else "  FAIL ") + what)
+
+
+func _pad_flow() -> void:
+	# presses are held for several frames, like a real thumb
+	match f:
+		30: _btn(JOY_BUTTON_A, true)
+		36: _btn(JOY_BUTTON_A, false)
+		42:
+			_expect(game.state == Game.S.INTRO, "controller A starts the run")
+			_expect(game.using_pad, "game switched to controller prompts")
+		60: _btn(JOY_BUTTON_A, true)
+		66: _btn(JOY_BUTTON_A, false)
+		72:
+			_expect(game.state == Game.S.PLAY, "controller A skips the room intro")
+			_axis(JOY_AXIS_RIGHT_Y, 1.0)   # aim straight down
+		90:
+			_expect(absf(angle_difference(game.player.aim, PI / 2.0)) < 0.2, "right stick aims")
+			_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+		96: _axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+		100:
+			_expect(game.bullet != null and not game.player.has, "right trigger fires")
+			_axis(JOY_AXIS_RIGHT_Y, 0.0)
+		110: _btn(JOY_BUTTON_START, true)
+		116: _btn(JOY_BUTTON_START, false)
+		122: _expect(game.state == Game.S.PAUSE, "Start pauses")
+		140: _btn(JOY_BUTTON_START, true)
+		146: _btn(JOY_BUTTON_START, false)
+		152:
+			_expect(game.state == Game.S.PLAY, "Start resumes")
+			mark = f
+			step = 0
 
 
 func _force_rooms() -> void:

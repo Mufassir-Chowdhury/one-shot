@@ -48,6 +48,11 @@ func _physics_process(delta: float) -> void:
 			aim = rotate_toward(aim, mv.angle(), 8.0 * dt)
 	else:
 		aim = (get_global_mouse_position() - global_position).angle()
+	# stick aim magnetism: bend the aim a few degrees toward the locked target
+	var tgt := game.assist_target
+	if stick.length() > 0.35 and game.aim_assist and has and tgt and is_instance_valid(tgt):
+		var off := angle_difference(aim, (tgt.position - position).angle())
+		aim += clampf(off, -0.12, 0.12) * 0.6
 
 	if dash_t > 0.0:
 		dash_t -= dt

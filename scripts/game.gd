@@ -11,7 +11,7 @@ const GUNSHOT_TILES := 7.0   # how far (in walkable tiles) a shot carries
 const IMPACT_TILES := 5.0    # a bullet striking a wall
 const BODY_TILES := 3.0      # a body hitting the floor
 
-enum S { TITLE, INTRO, PLAY, DEAD, END }
+enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE }
 
 var state: int = S.TITLE
 var st := 0.0
@@ -42,6 +42,11 @@ var flash := 0.0
 var ts := 1.0
 var aim_assist := true
 var using_pad := false
+var pad_device := -1
+var pad_ps := false
+var toast_text := ""
+var toast_t := 0.0
+var pause_from_play := false
 var pops: Array = []
 var end_info := {}
 var best := {}
@@ -54,6 +59,11 @@ var assist_target: Enemy = null
 
 func _ready() -> void:
 	_setup_input()
+	Input.joy_connection_changed.connect(_on_joy_connection)
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		pad_device = pads[0]
+		_detect_pad_style(pad_device)
 	cam = Camera2D.new()
 	cam.position = Vector2(W / 2.0, H / 2.0)
 	add_child(cam)
@@ -85,7 +95,9 @@ func _setup_input() -> void:
 	_act("restart", [_k(KEY_R), _jb(JOY_BUTTON_Y)], 0.5)
 	_act("assist", [_k(KEY_TAB), _jb(JOY_BUTTON_BACK)], 0.5)
 	_act("music", [_k(KEY_M)], 0.5)
-	_act("confirm", [_k(KEY_ENTER), _jb(JOY_BUTTON_START)], 0.5)
+	_act("confirm", [_k(KEY_ENTER), _jb(JOY_BUTTON_A)], 0.5)
+	_act("pause", [_k(KEY_ESCAPE), _k(KEY_P), _jb(JOY_BUTTON_START)], 0.5)
+	_act("back", [_k(KEY_Q), _jb(JOY_BUTTON_B)], 0.5)
 
 
 func _act(action: String, events: Array, dz: float) -> void:
@@ -124,10 +136,53 @@ func _ja(axis: JoyAxis, v: float) -> InputEventJoypadMotion:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and (event as InputEventMouseMotion).relative.length() > 2.0:
 		using_pad = false
-	elif event is InputEventJoypadButton:
+	elif event is InputEventKey:
+		using_pad = false
+	elif event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.5):
 		using_pad = true
-	elif event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.5:
-		using_pad = true
+		if event.device != pad_device:
+			pad_device = event.device
+			_detect_pad_style(event.device)
+
+
+func _detect_pad_style(device: int) -> void:
+	var n := Input.get_joy_name(device).to_lower()
+	pad_ps = n.contains("ps") or n.contains("playstation") or n.contains("dualshock") or n.contains("dualsense") or n.contains("sony")
+
+
+func _on_joy_connection(device: int, connected: bool) -> void:
+	if connected:
+		toast("Controller connected: " + Input.get_joy_name(device))
+		if pad_device == -1:
+			pad_device = device
+			_detect_pad_style(device)
+	else:
+		toast("Controller disconnected")
+		if device == pad_device:
+			pad_device = -1
+			using_pad = false
+			if state == S.PLAY:
+				set_state(S.PAUSE)
+
+
+## Button label for the current input device: btn("Click", "RT", "R2")
+func btn(kb: String, xbox: String, ps := "") -> String:
+	if not using_pad:
+		return kb
+	return ps if (pad_ps and ps != "") else xbox
+
+
+func toast(text: String) -> void:
+	toast_text = text
+	toast_t = 3.0
+
+
+## Controller rumble. Weak/strong motor strength 0..1.
+func rumble(weak: float, strong: float, dur: float) -> void:
+	if not using_pad:
+		return
+	for id in Input.get_connected_joypads():
+		Input.start_joy_vibration(id, weak, strong, dur)
 
 
 # ---------------------------------------------------------------- loop
@@ -151,6 +206,7 @@ func _process(delta: float) -> void:
 		run_t += delta
 	if state == S.PLAY:
 		lvl_t += delta
+	toast_t = maxf(0.0, toast_t - delta)
 	shake = maxf(0.0, shake - delta * 40.0)
 	flash = maxf(0.0, flash - delta * 2.5)
 	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6
@@ -166,7 +222,8 @@ func _process(delta: float) -> void:
 		_check_clear()
 		_check_exit()
 
-	var want := Input.MOUSE_MODE_HIDDEN if (state == S.PLAY or state == S.INTRO or state == S.DEAD) and not using_pad else Input.MOUSE_MODE_VISIBLE
+	var hide := (state == S.PLAY or state == S.INTRO or state == S.DEAD) or (using_pad and state != S.PAUSE)
+	var want := Input.MOUSE_MODE_HIDDEN if hide else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != want:
 		Input.mouse_mode = want
 	Sfx.set_muffled(state != S.PLAY)
@@ -177,9 +234,10 @@ func _process(delta: float) -> void:
 
 func _handle_menu_input() -> void:
 	var go := Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("confirm")
+	var pause := Input.is_action_just_pressed("pause")
 	match state:
 		S.TITLE:
-			if go:
+			if go or pause:
 				start_run()
 		S.INTRO:
 			if go and st > 0.2:
@@ -188,10 +246,23 @@ func _handle_menu_input() -> void:
 			if (go or Input.is_action_just_pressed("restart")) and st > 0.25:
 				restart_level()
 		S.END:
-			if go and st > 1.2:
+			if (go or pause) and st > 1.2:
 				start_run()
-	if state == S.PLAY and Input.is_action_just_pressed("restart"):
-		restart_level()
+		S.PLAY:
+			if pause:
+				set_state(S.PAUSE)
+				return
+			if Input.is_action_just_pressed("restart"):
+				restart_level()
+		S.PAUSE:
+			if (pause or Input.is_action_just_pressed("confirm")) and st > 0.1:
+				set_state(S.PLAY)
+			elif Input.is_action_just_pressed("restart"):
+				restart_level()
+			elif Input.is_action_just_pressed("back"):
+				load_level(0)
+				set_state(S.TITLE)
+				Sfx.music.stop()
 	if Input.is_action_just_pressed("assist"):
 		aim_assist = not aim_assist
 		if player:
@@ -479,6 +550,7 @@ func fire() -> void:
 	player.has = false
 	shake = maxf(shake, 6.0)
 	Sfx.play("shot")
+	rumble(0.2, 0.5, 0.12)
 	burst(start, Art.BULLET, 8, 260.0, 0.15, 2.0)
 	noise(player.position, GUNSHOT_TILES, true)
 
@@ -489,6 +561,7 @@ func pickup() -> void:
 	bullet = null
 	player.has = true
 	Sfx.play("pick")
+	rumble(0.35, 0.0, 0.06)
 	pop(player.position + Vector2(0, -24), "RELOADED", Art.BULLET)
 	burst(player.position, Art.BULLET, 10, 150.0, 0.3, 2.0)
 
@@ -507,6 +580,7 @@ func kill(e: Enemy, dir: float) -> void:
 	decals.splat(e.position, dir, 30 if e.kind == "B" else 14)
 	burst(e.position, Art.BLOOD, 16, 260.0, 0.5, 3.0)
 	Sfx.play("kill")
+	rumble(0.3, 0.6, 0.15)
 	shake = maxf(shake, 9.0)
 	hitstop = 0.045
 	var where := e.position
@@ -520,6 +594,7 @@ func boss_hit(e: Enemy, u: Vector2, b: Bullet) -> void:
 	e.hp -= 1
 	e.hurt = 0.25
 	Sfx.play("boss")
+	rumble(0.6, 1.0, 0.3)
 	shake = 14.0
 	hitstop = 0.08
 	burst(e.position, Art.BLOOD, 22, 300.0, 0.5, 3.0)
@@ -552,6 +627,7 @@ func boss_hit(e: Enemy, u: Vector2, b: Bullet) -> void:
 
 func on_knockdown(e: Enemy) -> void:
 	Sfx.play("thud")
+	rumble(0.45, 0.3, 0.1)
 	shake = maxf(shake, 8.0)
 	burst(e.position, Color.WHITE, 10, 200.0, 0.3, 2.0)
 	pop(e.position + Vector2(0, -22), "DOWN", Art.CYAN)
@@ -567,6 +643,7 @@ func player_die() -> void:
 	decals.splat(player.position, randf() * TAU, 20)
 	burst(player.position, Art.BLOOD, 30, 320.0, 0.7, 3.0)
 	Sfx.play("die")
+	rumble(0.8, 1.0, 0.45)
 	shake = 16.0
 	flash = 1.0
 	set_state(S.DEAD)
