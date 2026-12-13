@@ -21,7 +21,7 @@ func _center(s: String, y: float, size: int, col: Color, f: Font = Art.FONT) -> 
 
 func _hint(g: Game) -> String:
 	var h: String = Levels.DATA[g.lvl]["hint"]
-	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross")).replace("{melee}", g.btn("F or right-click", "X", "Square"))
+	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross")).replace("{melee}", g.btn("F or right-click", "RB", "R1"))
 
 
 static func fmt(t: float) -> String:
@@ -158,10 +158,22 @@ func _title(g: Game, t: float) -> void:
 	if not g.best.is_empty():
 		_center("Best %s: %d pts · %s · %d deaths · chain x%d" % [Game.MODES[g.mode]["name"], int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"]), int(g.best.get("chain", 0))], 356, 15, Art.CYAN)
 	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · Space/Shift dash · R restart · Tab aim assist · Esc pause", 384, 12, Color(1, 1, 1, 0.7))
-	_center("Controller:  left stick move · right stick aim · RT/RB fire · X melee · A/LB dash · Y restart · Start pause · Back aim assist", 402, 12, Color(1, 1, 1, 0.7))
+	_center("Controller:  left stick move · right stick aim · RT fire · RB/X melee · A/LB dash · Y restart · Start pause · Back aim assist", 402, 12, Color(1, 1, 1, 0.7))
 	_center("Beat par for a time bonus, blitz under the line for more, chain kills across rooms.", 424, 13, Color(1, 1, 1, 0.75))
-	if sin(t * 5.0) > -0.3:
-		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 470, 22, Art.BULLET, Art.TITLE)
+	var items := [["START", Game.TITLE_START]]
+	if g.can_quit():
+		items.append(["EXIT", Game.TITLE_EXIT])
+	else:
+		items[0][1] = Rect2(Game.W / 2.0 - 80, 446, 160, 40)
+	for i in items.size():
+		var r: Rect2 = items[i][1]
+		var sel: bool = i == g.title_sel
+		var c := Art.BULLET if i == 0 else Art.PINK
+		draw_rect(r, Color(c, 0.18 if sel else 0.04))
+		draw_rect(r, Color(c, 1.0 if sel else 0.35), false, 2.0 if sel else 1.0)
+		var pulse := 1.0 if not sel else 0.75 + 0.25 * sin(t * 6.0)
+		_txt(items[i][0], r.position + Vector2(0, 29), 22, Color(c, pulse if sel else 0.5), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, Art.TITLE)
+	_center(g.btn("Enter to choose · W / S to switch", "A to choose · up / down to switch", "Cross to choose · up / down to switch") if g.can_quit() else g.btn("Click or press Enter", "Press A", "Press Cross"), 502, 11, Color(1, 1, 1, 0.45))
 
 
 ## Right-side chain meter: grows, shakes and recolours as tiers stack up.

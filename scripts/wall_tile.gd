@@ -36,7 +36,7 @@ func _draw() -> void:
 		Art.glow_line(self, D, C, Color(n1, 0.45), 1.0)
 		if lights:
 			Art.glow_line(self, D.lerp(C, 0.2) + U * 0.5, D.lerp(C, 0.8) + U * 0.5, Color(n2, 0.8), 1.2)
-	draw_colored_polygon(PackedVector2Array([A + U, B + U, C + U, D + U]), body.lightened(0.16))
+	draw_colored_polygon(PackedVector2Array([A + U, B + U, C + U, D + U]), body.darkened(0.15))
 	if open_n:
 		Art.glow_line(self, A + U, B + U, n1, 1.4)
 	if open_e:

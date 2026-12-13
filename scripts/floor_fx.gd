@@ -48,6 +48,10 @@ func _draw() -> void:
 	# dropped bullet
 	var b := g.bullet
 	if b and not b.flying:
+		# pickup zone: walk anywhere inside this ring to reload
+		var pr: float = g.player.pickup_radius() if g.player else Player.PICKUP_RADIUS
+		draw_circle(b.position, pr, Color(Art.BULLET, 0.06))
+		draw_arc(b.position, pr, 0, TAU, 40, Color(Art.BULLET, 0.35), 1.0, true)
 		draw_arc(b.position, 10.0 + p * 9.0, 0, TAU, 24, Color(Art.BULLET, 0.3 + p * 0.5), 2.0, true)
 		draw_circle(b.position, 8.0, Color(Art.BULLET, 0.18))
 		draw_set_transform(b.position, b.spin * 0.2, Vector2.ONE)

@@ -4,11 +4,13 @@ A fast top-down action game built in **Godot 4.8**. You carry a single bullet. F
 
 ## Look
 
-The rooms are drawn in isometric 3D: dark rooms with neon edges, a rainy city skyline outside, and a screen pass for bloom, chromatic aberration, scanlines and vignette (`shaders/post.gdshader`). The game itself still runs in flat 2D on a 32 px grid (physics, pathfinding, line of sight). Only the drawing is isometric:
+The camera looks top-down, tilted slightly forward so walls show their front face and characters stand upright: dark rooms with neon edges, a rainy city skyline outside, and a screen pass for bloom, chromatic aberration, scanlines and vignette (`shaders/post.gdshader`). The game itself still runs in flat 2D on a 32 px grid (physics, pathfinding, line of sight). Only the drawing goes through the camera transform (`ISO_X`, `ISO_Y`, `ISO_ORIGIN` in `game.gd`; change those to change the angle):
 
-- `floor_layer` holds the floor, blood, bodies, vision cones and sound ripples. It's a node with an isometric `Transform2D`, so it draws in world coordinates.
+- `floor_layer` holds the floor, blood, bodies, vision cones and sound ripples. It's a node with the camera `Transform2D`, so it draws in world coordinates.
 - `vis` is a y-sorted layer of wall blocks (`WallTile`) and character views (`EntityView`), so you walk in front of and behind walls correctly.
 - `Overlay` draws laser sights, bullets, alert markers and an x-ray outline of the player behind walls.
+
+A dropped bullet shows a ring on the floor: walk anywhere inside it to reload.
 
 Movement and stick aim use screen directions (W is up on screen). The mouse aims at the point on the floor at gun height under the cursor.
 
@@ -24,8 +26,8 @@ Movement and stick aim use screen directions (W is up on screen). The mouse aims
 |---|---|---|---|
 | Move | WASD / arrows | Left stick / D-pad | Left stick / D-pad |
 | Aim | Mouse | Right stick (or move direction) | Right stick (or move direction) |
-| Fire | Left click | RT / RB | R2 / R1 |
-| Melee | F / E / right click | X | Square |
+| Fire | Left click | RT | R2 |
+| Melee | F / E / right click | RB / X | R1 / Square |
 | Dash (knocks enemies down) | Space / Shift | A / LB / LT | Cross / L1 / L2 |
 | Pause | Esc / P | Start | Options |
 | Restart room | R | Y | Triangle |

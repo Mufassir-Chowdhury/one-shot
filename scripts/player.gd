@@ -3,6 +3,7 @@ extends CharacterBody2D
 
 const SPEED := 235.0
 const DASH_SPEED := 760.0
+const PICKUP_RADIUS := 44.0      # how close you must get to grab the round
 const MELEE_RANGE := 40.0       # reach beyond the target's own radius
 const MELEE_ARC := 1.05         # half-angle of the swing, radians (~60°)
 const MELEE_WINDUP := 0.05
@@ -99,8 +100,7 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("melee") and melee_cd <= 0.0 and game.st > 0.12:
 		start_melee()
 	var b := game.bullet
-	var reach := 40.0 if game.perk("DOUBLE") else 24.0
-	if not has and b and not b.flying and position.distance_to(b.position) < reach:
+	if not has and b and not b.flying and position.distance_to(b.position) < pickup_radius():
 		game.pickup()
 
 
@@ -152,3 +152,7 @@ func draw_view(ci: CanvasItem) -> void:
 		return
 	var al := 0.75 if (dash_t > 0.0 or inv > 0.0) else 1.0
 	Art.figure(ci, game.iso_dir(aim), walk, "p", {"gun": melee_t < 0.0, "alpha": al})
+
+
+func pickup_radius() -> float:
+	return PICKUP_RADIUS + (20.0 if game.perk("DOUBLE") else 0.0)

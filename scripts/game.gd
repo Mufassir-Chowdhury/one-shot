@@ -11,9 +11,10 @@ const GUNSHOT_TILES := 7.0   # how far (in walkable tiles) a shot carries
 const IMPACT_TILES := 5.0    # a bullet striking a wall
 const BODY_TILES := 3.0      # a body hitting the floor
 # isometric projection: world (top-down) -> screen
-const ISO_X := Vector2(0.5625, 0.28125)
-const ISO_Y := Vector2(-0.5625, 0.28125)
-const ISO_ORIGIN := Vector2(340, 98)
+## Camera: top-down, tilted slightly forward so walls still show their south face.
+const ISO_X := Vector2(0.94, 0.0)
+const ISO_Y := Vector2(0.0, 0.74)
+const ISO_ORIGIN := Vector2(27, 72)
 
 enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE }
 
@@ -42,6 +43,9 @@ const UNSEEN_BONUS := 250
 const TIME_BONUS_PER_S := 40.0
 
 var mode := 0
+var title_sel := 0            # title menu: 0 start, 1 exit
+const TITLE_START := Rect2(W / 2.0 - 170, 446, 160, 40)
+const TITLE_EXIT := Rect2(W / 2.0 + 10, 446, 160, 40)
 var bests := {}
 var spotted := false          # any guard went to full alert this room
 var room_kill_pts := 0
@@ -147,9 +151,9 @@ func _setup_input() -> void:
 	_act("aim_right", [_ja(JOY_AXIS_RIGHT_X, 1.0)], 0.2)
 	_act("aim_up", [_ja(JOY_AXIS_RIGHT_Y, -1.0)], 0.2)
 	_act("aim_down", [_ja(JOY_AXIS_RIGHT_Y, 1.0)], 0.2)
-	_act("fire", [_m(MOUSE_BUTTON_LEFT), _ja(JOY_AXIS_TRIGGER_RIGHT, 1.0), _jb(JOY_BUTTON_RIGHT_SHOULDER)], 0.4)
+	_act("fire", [_m(MOUSE_BUTTON_LEFT), _ja(JOY_AXIS_TRIGGER_RIGHT, 1.0)], 0.4)
 	_act("dash", [_k(KEY_SPACE), _k(KEY_SHIFT), _jb(JOY_BUTTON_A), _jb(JOY_BUTTON_LEFT_SHOULDER), _ja(JOY_AXIS_TRIGGER_LEFT, 1.0)], 0.4)
-	_act("melee", [_k(KEY_F), _k(KEY_E), _m(MOUSE_BUTTON_RIGHT), _jb(JOY_BUTTON_X)], 0.5)
+	_act("melee", [_k(KEY_F), _k(KEY_E), _m(MOUSE_BUTTON_RIGHT), _jb(JOY_BUTTON_RIGHT_SHOULDER), _jb(JOY_BUTTON_X)], 0.5)
 	_act("restart", [_k(KEY_R), _jb(JOY_BUTTON_Y)], 0.5)
 	_act("assist", [_k(KEY_TAB), _jb(JOY_BUTTON_BACK)], 0.5)
 	_act("music", [_k(KEY_M)], 0.5)
@@ -311,12 +315,28 @@ func _handle_menu_input() -> void:
 			if Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("move_right"):
 				set_mode(1 - mode)
 				Sfx.play("swing")
+			if can_quit() and (Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down")):
+				title_sel = 1 - title_sel
+				Sfx.play("swing")
+			if Input.is_action_just_pressed("back") and can_quit():
+				title_sel = 1
+			var mp := get_viewport().get_mouse_position()
+			if not using_pad:
+				if TITLE_START.has_point(mp):
+					title_sel = 0
+				elif can_quit() and TITLE_EXIT.has_point(mp):
+					title_sel = 1
 			if Input.is_action_just_pressed("fire") and not using_pad:
-				var mp := get_viewport().get_mouse_position()
 				if mp.y > 240.0 and mp.y < 320.0 and absf(mp.x - W / 2.0) < 300.0:
 					set_mode(0 if mp.x < W / 2.0 else 1)
-			if go or pause:
-				start_run()
+					title_sel = 0
+				elif can_quit() and TITLE_EXIT.has_point(mp):
+					title_sel = 1
+			if go or (pause and title_sel == 0):
+				if title_sel == 1:
+					get_tree().quit()
+				else:
+					start_run()
 		S.INTRO:
 			if go and st > 0.2:
 				set_state(S.PLAY)
@@ -368,6 +388,11 @@ func set_fullscreen(on: bool, save := true) -> void:
 		DisplayServer.window_set_position(DisplayServer.screen_get_position(scr) + (DisplayServer.screen_get_size(scr) - size) / 2)
 	if save:
 		_save_best()
+
+
+## Desktop builds can quit; a browser tab can't close itself.
+func can_quit() -> bool:
+	return not OS.has_feature("web")
 
 
 func set_mode(m: int) -> void:
@@ -517,7 +542,7 @@ func load_level(i: int) -> void:
 			wt.c = c
 			wt.r = r
 			wt.pal = pal
-			wt.h = 7.0 if (r == ROWS - 1 or c == COLS - 1) else 24.0
+			wt.h = 7.0 if r == ROWS - 1 else 20.0
 			wt.open_n = r > 0 and grid[r - 1][c] == 0
 			wt.open_s = r < ROWS - 1 and grid[r + 1][c] == 0
 			wt.open_w = c > 0 and grid[r][c - 1] == 0
