@@ -303,18 +303,87 @@ static func hound(ci: CanvasItem, dir: Vector2, walk: float, o := {}) -> void:
 	ci.draw_line(b0 - dir * 11, b0 - dir * 17 + Vector2(0, -6 + sin(walk * 3.0) * 2.0), trim, 1.5, true)
 
 
-## Flat corpse, drawn in world space inside the isometric floor layer.
-static func corpse(ci: CanvasItem, pos: Vector2, a: float, kind: String) -> void:
-	var s := 1.6 if kind == "B" else 1.0
+## Corpse lying on the floor, drawn in world space inside the floor layer.
+## style: "" whole, "headless", "legs" (cut in half), "pulp" (head crushed).
+static func corpse(ci: CanvasItem, pos: Vector2, a: float, kind: String, style := "") -> void:
+	var s := 1.6 if kind == "B" else (1.3 if kind == "b" else 1.0)
 	ci.draw_set_transform(pos, a, Vector2(s, s))
 	var body := body_of(kind) if LOOK.has(kind) else body_of("g")
 	var trim := trim_of(kind) if LOOK.has(kind) else trim_of("g")
+	var pants := body.darkened(0.45)
+	var skin := Color("#c99a7c")
+	var gore := Color("#7a0b26")
 	if kind == "d":
 		ellipse(ci, Vector2.ZERO, 14, 6, body)
+		for k in [-1.0, 1.0]:
+			ci.draw_line(Vector2(-8, 3 * k), Vector2(-14, 9 * k), INK, 2.0, true)
+			ci.draw_line(Vector2(7, 3 * k), Vector2(13, 8 * k), INK, 2.0, true)
 		ci.draw_line(Vector2(-12, 0), Vector2(10, 0), Color(trim, 0.6), 1.5)
-	else:
-		ellipse(ci, Vector2(-2, 0), 9, 14, body)
-		ci.draw_line(Vector2(-10, -2), Vector2(6, -2), Color(trim, 0.7), 2.0)
-		ci.draw_rect(Rect2(-2, -19, 12, 4), body.lightened(0.1))
-		ci.draw_circle(Vector2(12, 3), 6, Color("#b98f78"))
+		ci.draw_circle(Vector2(15, 0), 4.5, body)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+	# head points along +x (the direction the body was thrown)
+	# legs
+	for k in [-1.0, 1.0]:
+		ci.draw_line(Vector2(-6, 3 * k), Vector2(-20, 6 * k + k * 2.0), pants, 4.5, true)
+		ci.draw_line(Vector2(-20, 6 * k + k * 2.0), Vector2(-23, 7 * k + k * 2.0), INK, 4.5, true)
+	if style == "legs":
+		ellipse(ci, Vector2(-5, 0), 5, 7, gore)
+		ci.draw_line(Vector2(-6, -6), Vector2(-6, 6), body, 3.0, true)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+	# torso and splayed arms
+	var tor := PackedVector2Array([Vector2(-7, -7), Vector2(8, -9), Vector2(8, 9), Vector2(-7, 7)])
+	ci.draw_colored_polygon(tor, body)
+	ci.draw_line(Vector2(-6, 0), Vector2(8, 0), Color(trim, 0.7), 1.6, true)
+	ci.draw_line(Vector2(-5, -7), Vector2(-5, 7), INK, 1.8, true)
+	ci.draw_line(Vector2(6, -9), Vector2(14, -17), body.darkened(0.1), 3.4, true)
+	ci.draw_circle(Vector2(15, -18), 2.0, skin)
+	ci.draw_line(Vector2(6, 9), Vector2(-1, 16), body.darkened(0.1), 3.4, true)
+	ci.draw_circle(Vector2(-2, 17), 2.0, skin)
+	match style:
+		"headless":
+			ellipse(ci, Vector2(10, 0), 3.0, 4.0, gore)
+			ci.draw_circle(Vector2(11, 0), 2.0, Color("#e8d6c8"))
+		"pulp":
+			ellipse(ci, Vector2(15, 0), 9.0, 7.0, gore)
+			ellipse(ci, Vector2(14, -1), 4.0, 3.0, Color("#b0173d"))
+			for i in 5:
+				ci.draw_circle(Vector2(15, 0) + Vector2.from_angle(i * 1.3) * 7.0, 1.4, Color("#e8d6c8"))
+		_:
+			ci.draw_circle(Vector2(14, 0), 5.5, skin)
+			ci.draw_arc(Vector2(14, 0), 5.5, -PI * 0.5, PI * 0.5, 8, INK, 2.5, true)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## A severed piece, centred on the origin (used in the air and on the floor).
+static func part(ci: CanvasItem, what: String, kind: String) -> void:
+	var body := body_of(kind) if LOOK.has(kind) else body_of("g")
+	var trim := trim_of(kind) if LOOK.has(kind) else trim_of("g")
+	var skin := Color("#e2b493") if kind != "p" else Color("#f3d6c6")
+	var gore := Color("#b0173d")
+	match what:
+		"head":
+			ci.draw_circle(Vector2.ZERO, 5.5, skin)
+			ci.draw_arc(Vector2.ZERO, 5.5, PI, TAU, 10, INK, 3.0, true)
+			ci.draw_line(Vector2(-4, 0.5), Vector2(4, 0.5), trim, 2.0, true)
+			ellipse(ci, Vector2(0, 5), 3.5, 1.8, gore)
+		"torso":
+			var p := PackedVector2Array([Vector2(-8, -6), Vector2(8, -6), Vector2(7, 6), Vector2(-7, 6)])
+			ci.draw_colored_polygon(p, body)
+			ci.draw_line(Vector2(-8, -6), Vector2(8, -6), trim, 1.5, true)
+			ci.draw_line(Vector2(-6, -6), Vector2(-11, 2), body.darkened(0.1), 3.0, true)
+			ci.draw_line(Vector2(6, -6), Vector2(11, 2), body.darkened(0.1), 3.0, true)
+			ellipse(ci, Vector2(0, 6), 7.0, 2.5, gore)
+			ci.draw_circle(Vector2(0, -10), 5.0, skin)
+		"legs":
+			ci.draw_line(Vector2(-3, -4), Vector2(-4, 9), body.darkened(0.45), 4.0, true)
+			ci.draw_line(Vector2(3, -4), Vector2(4, 9), body.darkened(0.45), 4.0, true)
+			ellipse(ci, Vector2(0, -5), 6.0, 2.5, gore)
+		"arm":
+			ci.draw_line(Vector2(-6, 0), Vector2(5, 0), body.darkened(0.1), 3.2, true)
+			ci.draw_circle(Vector2(6.5, 0), 2.0, skin)
+			ci.draw_circle(Vector2(-6, 0), 1.8, gore)
+		_:
+			ellipse(ci, Vector2.ZERO, 3.5, 2.5, gore)
+			ci.draw_circle(Vector2(1, -0.5), 1.2, Color("#e8d6c8"))

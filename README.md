@@ -59,6 +59,17 @@ A short, wide swing that reaches just past arm's length. With aim assist on, it 
 
 Dash then melee is the main close-range combo.
 
+Every melee kill plays a finisher, with a hit pause and a short camera punch:
+
+| Finisher | When | What happens |
+|---|---|---|
+| Behead | Silent takedowns, and half of slashes | The head flies off and the neck sprays |
+| Bisect | The other half of slashes | The top half is flung away, and the legs drop |
+| Stomp | Executions | The head is crushed into the floor |
+| Shred | Any melee kill at chain x4 or more | Head, arms and torso scatter across the room |
+
+Severed parts arc through the air, bounce, and stay on the floor for the rest of the room (`scripts/gore.gd`).
+
 ## Play styles and scoring
 
 Pick a style on the title screen (A / D, the left stick or the d-pad, or click

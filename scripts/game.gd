@@ -61,6 +61,8 @@ var decals: Decals
 var ents: Node2D
 var fx: Node2D
 var overlay: Overlay
+var gore: Gore
+var zoom_kick := 0.0
 var floor_layer: Node2D
 var vis: Node2D
 var bodies_node: Node2D
@@ -273,6 +275,8 @@ func _process(delta: float) -> void:
 	shake = maxf(0.0, shake - delta * 40.0)
 	flash = maxf(0.0, flash - delta * 2.5)
 	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6
+	zoom_kick = maxf(0.0, zoom_kick - delta * 0.5)
+	cam.zoom = Vector2.ONE * (1.0 + zoom_kick)
 	for p in pops:
 		p["t"] += delta
 	pops = pops.filter(func(p): return p["t"] < 1.0)
@@ -487,6 +491,9 @@ func load_level(i: int) -> void:
 	overlay = Overlay.new()
 	overlay.game = self
 	world.add_child(overlay)
+	gore = Gore.new()
+	gore.game = self
+	world.add_child(gore)
 	world.add_child(Rain.new())
 
 	var walls := StaticBody2D.new()
@@ -800,7 +807,15 @@ func melee_strike(e: Enemy, dir: float) -> void:
 		quiet = true
 	Sfx.play("slash")
 	register_kill(e.position, pts, label)
-	kill(e, dir, quiet)
+	# finisher: the bigger the chain, the messier it gets
+	var style := "bisect" if randf() < 0.5 else "behead"
+	if label == "EXECUTE":
+		style = "stomp"
+	elif label == "SILENT":
+		style = "behead"
+	if tier() >= 3:
+		style = "shred"
+	kill(e, dir, quiet, style)
 
 
 func _blocked(e: Enemy, dir: float) -> void:
@@ -885,7 +900,7 @@ func _reset_combo() -> void:
 	combo_pts = 0
 
 
-func kill(e: Enemy, dir: float, quiet := false) -> void:
+func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	enemies.erase(e)
 	var b := Body.new()
 	b.game = self
@@ -895,17 +910,81 @@ func kill(e: Enemy, dir: float, quiet := false) -> void:
 	b.vel = Vector2.from_angle(dir) * 340.0
 	bodies_node.add_child(b)
 	bodies.append(b)
+	_finisher(e, b, dir, style)
 	decals.splat(e.position, dir, 30 if e.kind == "B" else 14)
 	burst(e.position, Art.BLOOD, 16, 260.0, 0.5, 3.0)
 	Sfx.play("kill")
 	rumble(0.3, 0.6, 0.15)
 	shake = maxf(shake, 9.0)
-	hitstop = 0.045
+	hitstop = maxf(hitstop, 0.045)
 	var where := e.position
 	e.queue_free()
 	noise(where, 1.0 if quiet else BODY_TILES, false)
 	if enemies.is_empty():
 		slow = 0.6
+
+
+## Gore for each way of dying. Melee finishers also punch the camera in.
+func _finisher(e: Enemy, b: Body, dir: float, style: String) -> void:
+	var u := Vector2.from_angle(dir)
+	var side := Vector2(-u.y, u.x)
+	var p := e.position
+	var hound := e.kind == "d"
+	match style:
+		"behead":
+			b.vel = u * 110.0
+			if hound:
+				gore.spray(p, dir, 20, 260.0)
+			else:
+				b.style = "headless"
+				gore.fling(p + u * 4.0, u * randf_range(150.0, 230.0) + side * randf_range(-60.0, 60.0), 30.0, 280.0, "head", e.kind)
+				gore.fountain(b, p, dir, 0.8, 12.0)
+				gore.spray(p, dir, 16, 240.0, 28.0)
+			hitstop = 0.09
+			zoom_kick = 0.07
+			Sfx.play("gore")
+		"bisect":
+			b.vel = u * 50.0
+			if not hound:
+				b.style = "legs"
+				gore.fling(p, u * randf_range(260.0, 340.0), 18.0, 220.0, "torso", e.kind)
+				gore.fountain(b, p, dir + PI, 0.5, 8.0)
+			gore.spray(p, dir, 26, 330.0, 14.0, 1.0)
+			hitstop = 0.08
+			zoom_kick = 0.06
+			Sfx.play("gore")
+		"stomp":
+			b.vel = u * 30.0
+			if not hound:
+				b.style = "pulp"
+			var hp := p + u * 12.0
+			gore.spray(hp, 0.0, 34, 300.0, 4.0, PI)
+			for i in 4:
+				gore.fling(hp, Vector2.from_angle(randf() * TAU) * randf_range(90.0, 220.0), 4.0, randf_range(150.0, 260.0), "chunk", e.kind)
+			decals.splat(hp, dir, 20)
+			hitstop = 0.13
+			zoom_kick = 0.09
+			shake = maxf(shake, 16.0)
+			Sfx.play("crunch")
+		"shred":
+			b.vel = u * 80.0
+			if not hound:
+				b.style = "legs"
+				gore.fling(p, u * 260.0 + side * 80.0, 30.0, 320.0, "head", e.kind)
+				gore.fling(p, u * 200.0 - side * 40.0, 18.0, 240.0, "torso", e.kind)
+				for k in [-1.0, 1.0]:
+					gore.fling(p, (u * 120.0 + side * k * 200.0), 20.0, 260.0, "arm", e.kind)
+			for i in 5:
+				gore.fling(p, Vector2.from_angle(dir + randf_range(-1.6, 1.6)) * randf_range(120.0, 300.0), 14.0, randf_range(160.0, 300.0), "chunk", e.kind)
+			gore.spray(p, dir, 44, 380.0, 16.0, PI)
+			decals.splat(p, dir, 24)
+			hitstop = 0.11
+			zoom_kick = 0.1
+			flash = maxf(flash, 0.35)
+			Sfx.play("gore")
+			Sfx.play("crunch", -4.0)
+		_:
+			gore.spray(p, dir, 14, 380.0, 18.0, 0.4)
 
 
 func boss_hit(e: Enemy, u: Vector2, b: Bullet) -> void:

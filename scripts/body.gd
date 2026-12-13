@@ -4,6 +4,7 @@ extends Node2D
 
 var game: Game
 var kind := "g"
+var style := ""
 var a := 0.0
 var vel := Vector2.ZERO
 
@@ -27,4 +28,4 @@ func _physics_process(delta: float) -> void:
 
 
 func _draw() -> void:
-	Art.corpse(self, Vector2.ZERO, a, kind)
+	Art.corpse(self, Vector2.ZERO, a, kind, style)

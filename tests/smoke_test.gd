@@ -272,6 +272,15 @@ func _mode_flow() -> void:
 		labels = game.report["lines"].map(func(l): return String(l[0]))
 		_expect(not ("BLITZ" in labels or "UNSEEN" in labels), "slow, spotted room earns neither")
 		game._reset_combo()
+		# finishers leave the right corpse and throw gore
+		game.load_level(1)
+		game.set_state(Game.S.PLAY)
+		var styles := {"behead": "headless", "bisect": "legs", "stomp": "pulp"}
+		for st in styles:
+			game.kill(game.enemies[0], 0.0, false, st)
+			var body: Body = game.bodies[game.bodies.size() - 1]
+			_expect(body.style == styles[st], "%s finisher leaves a %s corpse" % [st, styles[st]])
+		_expect(game.gore.bits.size() > 20, "finishers throw gore")
 		mark = f
 		step = 31
 
