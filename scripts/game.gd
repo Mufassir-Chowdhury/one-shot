@@ -526,7 +526,7 @@ func load_level(i: int) -> void:
 				exit_pos = pos
 			elif ch == "S":
 				spawns.append(pos)
-			elif "gdshB".contains(ch):
+			elif "gdshbB".contains(ch):
 				foes.append([ch, pos])
 		grid.append(line)
 
@@ -894,6 +894,24 @@ func _update_slabs(dt: float) -> void:
 					_doored(e, v.normalized())
 
 
+func brute_slam(e: Enemy) -> void:
+	e.stun = 2.4
+	e.knock = -e.charge_dir * 140.0
+	Sfx.play("kick")
+	Sfx.play("thud")
+	shake = maxf(shake, 14.0)
+	rumble(0.7, 0.5, 0.25)
+	burst(e.position + e.charge_dir * e.r, Color("#ffd9a0"), 18, 280.0, 0.35, 2.5)
+	pop(e.position + Vector2(0, -52), "WALL SLAM", Color("#ff8a00"))
+	noise(e.position, 4.0, false)
+
+
+## A charging brute runs straight through another guard.
+func trample(brute: Enemy, o: Enemy) -> void:
+	register_kill(o.position, 150, "TRAMPLED")
+	kill(o, brute.charge_dir.angle(), false, "shred" if o.kind != "d" else "bisect")
+
+
 func _doored(e: Enemy, u: Vector2) -> void:
 	e.stun = 0.6 if e.kind == "B" else 2.2
 	e.knock = u * (120.0 if e.kind == "B" else 380.0)
@@ -977,6 +995,11 @@ func melee_strike(e: Enemy, dir: float) -> void:
 		_blocked(e, dir)
 		e.struck_shield()
 		return
+	if e.kind == "b" and e.stun <= 0.0 and e.hp > 1:
+		Sfx.play("slash")
+		e.brute_hurt(Vector2.from_angle(dir))
+		player.recoil(dir)
+		return
 	var pts := 150
 	var label := "SLASH"
 	var quiet := false
@@ -998,6 +1021,10 @@ func melee_strike(e: Enemy, dir: float) -> void:
 	if tier() >= 3:
 		style = "shred"
 	kill(e, dir, quiet, style)
+
+
+func blocked(e: Enemy, dir: float) -> void:
+	_blocked(e, dir)
 
 
 func _blocked(e: Enemy, dir: float) -> void:

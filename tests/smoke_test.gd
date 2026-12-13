@@ -83,6 +83,8 @@ func _physics_process(_delta: float) -> void:
 			_item_flow()
 		35:
 			_door_flow()
+		36:
+			_brute_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -384,7 +386,7 @@ func _door_flow() -> void:
 		game.load_level(3)
 		game.set_state(Game.S.PLAY)
 		for e in game.enemies:
-			if e.kind == "g":
+			if e.kind == "b":
 				thrown = e
 			else:
 				e.stun = 30.0
@@ -393,6 +395,71 @@ func _door_flow() -> void:
 		thrown.enter_chase(false)
 	elif k == 200:
 		_expect(not (game.doors.has(Vector2i(15, 8)) and game.doors.has(Vector2i(16, 8))), "guards open doors themselves")
+		mark = f
+		step = 36
+
+
+func _brute_setup() -> Enemy:
+	game.load_level(3)
+	game.set_state(Game.S.PLAY)
+	game.st = 1.0
+	var b: Enemy = null
+	for e in game.enemies:
+		if e.kind == "b":
+			b = e
+		else:
+			e.stun = 30.0
+	return b
+
+
+func _brute_flow() -> void:
+	var k := f - mark
+	var T := Game.T
+	if k == 2:
+		thrown = _brute_setup()
+		_expect(thrown.hp == 2, "brute has two hit points")
+		# shoot him from just outside his box
+		game.kick_door(Vector2i(15, 8), Vector2.DOWN)
+		thrown.position = Vector2(16 * T, 7 * T + 8)
+		thrown.prev_pos = thrown.position
+		game.player.position = Vector2(16 * T, 11 * T)
+		game.player.aim = -PI / 2.0
+		game.aim_assist = false
+		game.assist_target = null
+		game.fire()
+	elif k == 20:
+		_expect(is_instance_valid(thrown) and thrown.hp == 1, "a bullet staggers a brute instead of killing him")
+		_expect(game.bullet and not game.bullet.flying, "the brute soaks the round")
+		# dash into him: you bounce off
+		thrown.stun = 0.0
+		thrown.st = Enemy.St.IDLE
+		game.player.position = thrown.position + Vector2(0, 40)
+		game.player.dash_dir = Vector2.UP
+		game.player.dash_t = 0.15
+	elif k == 26:
+		_expect(thrown.stun <= 0.0, "dashing doesn't knock a brute down")
+		# charge into a wall
+		thrown = _brute_setup()
+		game.player.position = Vector2(26 * T, 14 * T)
+		thrown.charge_dir = Vector2.LEFT
+		thrown.charging = Enemy.CHARGE_TIME
+		thrown.st = Enemy.St.CHASE
+	elif k == 70:
+		_expect(thrown.stun > 0.0, "a charging brute stuns himself on a wall")
+		# a charge through a grunt tramples him
+		thrown = _brute_setup()
+		var g := game.enemies.filter(func(e): return e.kind == "s")[0] as Enemy
+		thrown.position = Vector2(24 * T, 12 * T + 16)
+		thrown.prev_pos = thrown.position
+		g.position = thrown.position + Vector2(-60, 0)
+		g.prev_pos = g.position
+		mark_n = game.enemies.size()
+		game.player.position = Vector2(2 * T, 2 * T)
+		thrown.charge_dir = Vector2.LEFT
+		thrown.charging = Enemy.CHARGE_TIME
+		thrown.st = Enemy.St.CHASE
+	elif k == 100:
+		_expect(game.enemies.size() == mark_n - 1, "a charging brute tramples a guard in his way")
 		mark = f
 		step = 31
 

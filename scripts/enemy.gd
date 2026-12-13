@@ -15,7 +15,11 @@ const INFO := {
 	"s": {"r": 12.0, "sp": 115.0, "col": "#3ddc84", "hear": 1.0},
 	"h": {"r": 13.0, "sp": 120.0, "col": "#4aa8ff", "hear": 1.0},
 	"B": {"r": 22.0, "sp": 90.0, "col": "#ffd23d", "hear": 1.0},
+	"b": {"r": 16.0, "sp": 125.0, "col": "#ff8a00", "hear": 1.0},
 }
+const CHARGE_SPEED := 600.0
+const CHARGE_WINDUP := 0.65
+const CHARGE_TIME := 0.85
 const VIEW := 330.0
 const VIEW_CHASE := 440.0
 const CONE := 0.85         # half-angle, radians (~49°)
@@ -49,6 +53,10 @@ var react := 0.0
 var aim_t := 0.0
 var cd := 0.8
 var hp := 1
+var windup := 0.0          # brute: roaring before a charge
+var charging := 0.0        # brute: time left in the charge
+var charge_dir := Vector2.RIGHT
+var charge_cd := 0.0
 var stun := 0.0
 var knock := Vector2.ZERO
 var walk := 0.0
@@ -81,6 +89,8 @@ func _ready() -> void:
 	game.add_view(self)
 	cd = randf_range(0.6, 1.2)
 	look_t = randf_range(1.0, 3.0)
+	if kind == "b":
+		hp = 2
 	if kind == "B":
 		hp = 3
 		st = St.CHASE
@@ -154,6 +164,11 @@ func _physics_process(delta: float) -> void:
 	var d := to_p.length()
 	var ang_p := to_p.angle()
 
+	# brutes are too heavy to dash down: you bounce off
+	if kind == "b" and p.alive and p.dash_t > 0.0 and stun <= 0.0 and d < r + p.r + 4.0:
+		p.on_dash_hit()
+		game.blocked(self, (position - p.position).angle())
+		return
 	# dash knockdown
 	if p.alive and p.dash_t > 0.0 and stun <= 0.0 and d < r + p.r + 4.0:
 		stun = 0.6 if kind == "B" else 1.5
@@ -162,7 +177,11 @@ func _physics_process(delta: float) -> void:
 		p.on_dash_hit()
 		game.on_knockdown(self)
 		return
+	if charging > 0.0:
+		_charge(dt, d)
+		return
 	if stun > 0.0:
+		windup = 0.0
 		stun -= dt
 		a += dt * 8.0
 		velocity = knock * game.ts
@@ -313,6 +332,25 @@ func _chase(dt: float, d: float, ang_p: float) -> void:
 	if kind == "h":
 		a = rotate_toward(a, ang_p if sees else (target - position).angle(), 3.2 * dt)
 
+	if kind == "b":
+		charge_cd -= dt
+		if windup > 0.0:
+			windup -= dt
+			velocity = Vector2.ZERO
+			if windup > 0.22:
+				a = rotate_toward(a, ang_p, 7.0 * dt)
+			if windup <= 0.0:
+				charging = CHARGE_TIME
+				charge_dir = Vector2.from_angle(a)
+				Sfx.play("charge")
+				game.rumble(0.3, 0.3, 0.3)
+			return
+		if sees and charge_cd <= 0.0 and d > 60.0 and d < 360.0 and game.los_wide(position, p.position, r * 0.8):
+			windup = CHARGE_WINDUP
+			Sfx.play("roar")
+			game.pop(position + Vector2(0, -52), "!!", Color("#ff8a00"))
+			return
+
 	if moving:
 		var spd := sp
 		if kind == "B":
@@ -360,6 +398,51 @@ func _look_around(dt: float, speed: float) -> void:
 		look_a = a + randf_range(-1.6, 1.6)
 		look_t = randf_range(0.5, 1.0)
 	a = rotate_toward(a, look_a, speed * 2.2 * dt)
+
+
+## Brute charge: straight line, can't turn. Tramples guards, bursts doors,
+## kills the player, and stuns himself on a wall.
+func _charge(dt: float, d: float) -> void:
+	charging -= dt
+	var ahead := position + charge_dir * (r + 6.0)
+	var dc := game.door_ahead(position, charge_dir.angle(), r + 10.0)
+	if dc.x >= 0:
+		game.kick_door(dc, charge_dir)
+	elif game.is_wall(ahead):
+		charging = 0.0
+		game.brute_slam(self)
+		return
+	velocity = charge_dir * CHARGE_SPEED * game.ts
+	move_and_slide()
+	walk += CHARGE_SPEED * dt * 0.09
+	a = charge_dir.angle()
+	for o in game.enemies.duplicate():
+		if o != self and is_instance_valid(o) and o.kind != "B" and o.position.distance_to(position) < r + o.r + 8.0:
+			game.trample(self, o)
+	var p := game.player
+	if p.alive and p.dash_t <= 0.0 and p.inv <= 0.0 and d < r + p.r:
+		game.player_die()
+	if charging <= 0.0:
+		charge_cd = 2.2
+		velocity = Vector2.ZERO
+
+
+## A hit that doesn't finish a brute: he staggers, which opens him to an execute.
+func brute_hurt(u: Vector2) -> void:
+	hp -= 1
+	hurt = 0.25
+	stun = 0.7
+	knock = u * 220.0
+	windup = 0.0
+	charging = 0.0
+	aim_t = 0.0
+	Sfx.play("thud")
+	game.burst(position, Art.BLOOD, 12, 220.0, 0.35, 2.5)
+	game.decals.splat(position, u.angle(), 6)
+	game.shake = maxf(game.shake, 9.0)
+	game.pop(position + Vector2(0, -50), "STAGGER", Color("#ff8a00"))
+	last_seen = game.player.position
+	enter_chase(true)
 
 
 ## Walk toward target (straight when the way is clear, A* otherwise). True on arrival.
@@ -424,7 +507,9 @@ func draw_view(ci: CanvasItem) -> void:
 	o["gun"] = kind == "s" or kind == "B"
 	o["shield"] = kind == "h" and stun <= 0.0
 	o["held"] = "bat" if kind == "g" else ""
-	o["scale"] = 1.6 if kind == "B" else 1.0
+	o["scale"] = 1.6 if kind == "B" else (1.3 if kind == "b" else 1.0)
+	if kind == "b" and (windup > 0.0 or charging > 0.0):
+		o["trim"] = Color("#ff2442") if fmod(Time.get_ticks_msec() / 70.0, 2.0) < 1.0 else Color.WHITE
 	o["move"] = game.iso_t.basis_xform(velocity / maxf(game.ts, 0.05)) / maxf(sp, 1.0)
 	if stun > 0.0:
 		o["stun"] = stun

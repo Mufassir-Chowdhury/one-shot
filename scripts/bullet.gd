@@ -98,6 +98,11 @@ func _physics_process(delta: float) -> void:
 			if e.kind == "B":
 				game.boss_hit(e, u, self)
 				return
+			if e.kind == "b" and e.hp > 1 and e.stun <= 0.0:
+				# a brute soaks the round: it drops at his feet
+				e.brute_hurt(u)
+				ground(e.position - u * (e.r + 8.0), -u * 60.0)
+				return
 			kills += 1
-			game.register_kill(e.position, 100 * kills, "PIERCE" if kills > 1 else "SHOT")
+			game.register_kill(e.position, (300 if e.kind == "b" else 100) * kills, "PIERCE" if kills > 1 else "SHOT")
 			game.kill(e, u.angle())

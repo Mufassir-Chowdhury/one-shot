@@ -1,7 +1,7 @@
 class_name Levels
 ## Room layouts. 28 x 16 tiles.
 ## '#' wall, '.' floor, 'D' door, 'P' player, 'E' exit, 'S' boss reinforcement spawn
-## Enemies: 'g' grunt, 'd' dog, 's' gunner, 'h' riot shield, 'B' boss
+## Enemies: 'g' grunt, 'd' dog, 's' gunner, 'h' riot shield, 'b' brute, 'B' boss
 ## Hints may use {fire}, {melee}, {dash} and {throw}; the HUD swaps in keyboard or controller names.
 
 const DATA := [
@@ -63,7 +63,7 @@ const DATA := [
 	"#..........................#",
 	"############################"]},
 	{"name": "Overwatch", "par": 32,
-	"hint": "Gunners aim before they fire. Watch for the red line.",
+	"hint": "Gunners aim first: watch the red line. The brute charges: sidestep and let him hit the wall.",
 	"map": [
 	"############################",
 	"#P.....#...................#",
@@ -71,7 +71,7 @@ const DATA := [
 	"#......#...................#",
 	"#......#....#########......#",
 	"#......#....#.......#......#",
-	"#......D....#...g...#......#",
+	"#......D....#...b...#......#",
 	"#......D....#.......#....s.#",
 	"#......#....###DD####......#",
 	"#......#...................#",
@@ -132,7 +132,7 @@ const DATA := [
 	"#....#................#....#",
 	"#....###..........#####....#",
 	"#..........................#",
-	"#..d.....g......g.......d..#",
+	"#..d.....g......b.......d..#",
 	"#..........................#",
 	"#####..############..#######",
 	"#..h......................h#",

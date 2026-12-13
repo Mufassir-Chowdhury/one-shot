@@ -40,6 +40,20 @@ func _draw() -> void:
 			var to := g.iso(g.ray_end(e.position, e.a + o)) - Vector2(0, GUN_H)
 			Art.glow_line(self, from, to, Color(1, 0.1, 0.25, 0.3 + p * 0.7), 0.8 + p * 2.0)
 
+	# brute charge lanes: the red runway he's about to take
+	for e in g.enemies:
+		if not is_instance_valid(e) or e.kind != "b" or e.windup <= 0.0:
+			continue
+		var k: float = 1.0 - e.windup / Enemy.CHARGE_WINDUP
+		var u := Vector2.from_angle(e.a)
+		var end := g.ray_end(e.position, e.a)
+		end = e.position + u * minf(e.position.distance_to(end), Enemy.CHARGE_SPEED * Enemy.CHARGE_TIME)
+		var side: Vector2 = u.orthogonal() * e.r
+		var pts := PackedVector2Array([g.iso(e.position + side), g.iso(end + side), g.iso(end - side), g.iso(e.position - side)])
+		draw_colored_polygon(pts, Color(1, 0.15, 0.1, 0.08 + 0.2 * k))
+		Art.glow_line(self, g.iso(e.position + side), g.iso(end + side), Color(1, 0.3, 0.1, 0.3 + 0.5 * k), 1.0)
+		Art.glow_line(self, g.iso(e.position - side), g.iso(end - side), Color(1, 0.3, 0.1, 0.3 + 0.5 * k), 1.0)
+
 	# enemy rounds
 	for b in g.ents.get_children():
 		if b is EnemyBullet and is_instance_valid(b):

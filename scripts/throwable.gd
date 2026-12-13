@@ -94,6 +94,8 @@ func _hit_enemy(e: Enemy, u: Vector2) -> void:
 		"knife":
 			if e.kind == "B":
 				game._boss_damage(e, u)
+			elif e.kind == "b" and e.hp > 1 and e.stun <= 0.0:
+				e.brute_hurt(u)
 			else:
 				Sfx.play("slash")
 				game.register_kill(e.position, 200, "KNIFE")
@@ -108,6 +110,9 @@ func _hit_enemy(e: Enemy, u: Vector2) -> void:
 
 
 func _stun(e: Enemy, u: Vector2, dur: float, push: float) -> void:
+	if e.kind == "b":
+		dur *= 0.45
+		push *= 0.3
 	e.stun = dur
 	e.knock = u * push
 	e.aim_t = 0.0

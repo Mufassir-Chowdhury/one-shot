@@ -71,6 +71,14 @@ Every melee kill plays a finisher, with a hit pause and a short camera punch:
 
 Severed parts arc through the air, bounce, and stay on the floor for the rest of the room (`scripts/gore.gd`).
 
+## Brutes
+
+Big, slow, masked, and in rooms 4 and 7.
+
+- **Two hits:** the first hit (bullet, blade or knife) only staggers him, and a bullet drops at his feet. While he's staggering, any melee hit executes him.
+- **Too heavy to dash down:** you bounce off. Thrown bats and bottles stun him only briefly.
+- **The charge:** when he sees you he roars and a red runway lights up. Then he charges in a straight line and can't turn. It kills you, tramples any guard in the way (which counts as your kill), and bursts through doors. If he hits a wall he stuns himself for over two seconds: sidestep, then execute him.
+
 ## Doors
 
 Some doorways have heavy doors (the striped slabs). Doors block sight and bullets.

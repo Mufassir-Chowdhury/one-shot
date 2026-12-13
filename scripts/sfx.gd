@@ -181,6 +181,8 @@ func _build_sfx() -> void:
 	_new(0.35); _tone(0, 0.05, 3200, 2400, 0.25, 3); _tone(0.03, 0.08, 4100, 3000, 0.2, 3); _noise(0, 0.25, 1.2, 6000, true); sounds["glass"] = _wav()
 	_new(0.4); _tone(0, 0.08, 120, 45, 0.9, 1); _noise(0, 0.1, 2.4, 1200); _tone(0.04, 0.25, 260, 180, 0.2, 3); _noise(0.1, 0.25, 0.8, 3000, true); sounds["kick"] = _wav()
 	_new(0.3); _tone(0, 0.25, 180, 140, 0.15, 3); _noise(0, 0.15, 0.3, 900); sounds["door"] = _wav()
+	_new(0.6); _tone(0, 0.55, 95, 70, 0.5, 2); _tone(0, 0.55, 142, 100, 0.25, 1); _noise(0, 0.5, 0.8, 500); sounds["roar"] = _wav()
+	_new(0.4); _noise(0, 0.35, 1.4, 1500); _tone(0, 0.3, 60, 90, 0.4, 2); sounds["charge"] = _wav()
 
 
 func _build_music() -> void:
