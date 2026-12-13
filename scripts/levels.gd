@@ -2,11 +2,11 @@ class_name Levels
 ## Room layouts. 28 x 16 tiles.
 ## '#' wall, '.' floor, 'P' player, 'E' exit, 'S' boss reinforcement spawn
 ## Enemies: 'g' grunt, 'd' dog, 's' gunner, 'h' riot shield, 'B' boss
-## Hints may use {fire} and {dash}; the HUD swaps in keyboard or controller names.
+## Hints may use {fire}, {melee} and {dash}; the HUD swaps in keyboard or controller names.
 
 const DATA := [
 	{"name": "Pick it up", "par": 22,
-	"hint": "{fire} to fire, then walk over your bullet to reload. Only enemies close by hear the shot.",
+	"hint": "{fire} to shoot, {melee} to strike. Walk over your bullet to reload.",
 	"map": [
 	"############################",
 	"#.........#................#",
@@ -44,7 +44,7 @@ const DATA := [
 	"#........#.................#",
 	"############################"]},
 	{"name": "Dogs", "par": 28,
-	"hint": "Dogs hear further and run faster. Dash ({dash}) knocks anything flat.",
+	"hint": "Dogs run fast. Dash ({dash}) knocks them flat, then {melee} to finish them.",
 	"map": [
 	"############################",
 	"#..........................#",
@@ -82,7 +82,7 @@ const DATA := [
 	"#..........................#",
 	"############################"]},
 	{"name": "Riot", "par": 34,
-	"hint": "Shields block from the front. Dash them, or get behind them.",
+	"hint": "Shields block bullets and blades from the front. Dash them, or get behind.",
 	"map": [
 	"############################",
 	"#..........................#",

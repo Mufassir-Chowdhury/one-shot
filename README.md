@@ -25,7 +25,8 @@ Movement and stick aim use screen directions (W is up on screen). The mouse aims
 | Move | WASD / arrows | Left stick / D-pad | Left stick / D-pad |
 | Aim | Mouse | Right stick (or move direction) | Right stick (or move direction) |
 | Fire | Left click | RT / RB | R2 / R1 |
-| Dash (knocks enemies down) | Space, Shift, right click | A / LB / LT | Cross / L1 / L2 |
+| Melee | F / E / right click | X | Square |
+| Dash (knocks enemies down) | Space / Shift | A / LB / LT | Cross / L1 / L2 |
 | Pause | Esc / P | Start | Options |
 | Restart room | R | Y | Triangle |
 | Quit to title (from pause) | Q | B | Circle |
@@ -40,6 +41,20 @@ Controllers work everywhere, menus included, with no keyboard needed. The game s
 - Controllers can be plugged in or unplugged at any time. If the controller you're using disconnects mid-room, the game pauses.
 - Rumble on shots, kills, knockdowns, boss hits and deaths.
 - With aim assist on, stick aim bends a few degrees toward the enemy it has locked onto, and the lock-on cone is wider than with a mouse.
+
+## Melee
+
+A short, wide swing that reaches just past arm's length. With aim assist on, it turns toward the nearest enemy in front of you.
+
+| Strike | Result | Points |
+|---|---|---|
+| Guard who hasn't seen you | **Silent** takedown. The body makes almost no noise. | 250 |
+| Guard knocked down by a dash | **Execute** | 200 |
+| Guard who is hunting you | **Slash** | 150 |
+| Riot shield, from the front | Blocked and pushed back. Hit them from the side or behind, or dash them first. | |
+| Boss | Blocked, unless knocked down by a dash. Then it takes a hit. | |
+
+Dash then melee is the main close-range combo.
 
 ## How the guards think
 

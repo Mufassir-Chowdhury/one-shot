@@ -4,6 +4,8 @@ extends Node
 ##   0. a controller alone can start, skip the intro, aim, fire and pause
 ##   1. aim assist locks on, a piercing shot drops a line of guards,
 ##      and a guard out of earshot keeps standing watch
+##   1b. melee: silent takedown from behind, shield blocks from the front,
+##       a knocked-down guard can be executed
 ##   2. a gunner who sees the player hunts and kills them
 ##   3. every room loads and the run reaches the results screen
 
@@ -62,17 +64,22 @@ func _physics_process(_delta: float) -> void:
 			if f == mark + 63:
 				if not game.player.has:
 					failures.append("could not pick the bullet back up")
-				# room 4: step into a gunner's sight line and wait
-				game.load_level(3)
-				game.set_state(Game.S.PLAY)
-				for e in game.enemies:
-					if e.kind == "s":
-						var spot: Vector2 = e.position + Vector2.from_angle(e.a) * 150.0
-						if not game.is_wall(spot) and game.los(e.position, spot):
-							game.player.position = spot
-							break
 				mark = f
-				step = 2
+				step = 30
+		30:
+			_melee_flow()
+		31:
+			# room 4: step into a gunner's sight line and wait
+			game.load_level(3)
+			game.set_state(Game.S.PLAY)
+			for e in game.enemies:
+				if e.kind == "s":
+					var spot: Vector2 = e.position + Vector2.from_angle(e.a) * 150.0
+					if not game.is_wall(spot) and game.los(e.position, spot):
+						game.player.position = spot
+						break
+			mark = f
+			step = 2
 		2:
 			if (f - mark) % 30 == 0:
 				print("  t=%.1fs " % ((f - mark) / 60.0), Game.S.keys()[game.state], " ", _states())
@@ -89,6 +96,71 @@ func _physics_process(_delta: float) -> void:
 	if f > 20000:
 		failures.append("timed out")
 		_finish()
+
+
+func _behind(e: Enemy, dist: float) -> Vector2:
+	return e.position - Vector2.from_angle(e.a) * dist
+
+
+func _melee_flow() -> void:
+	var k := f - mark
+	if k == 1:
+		game.load_level(0)
+		game.set_state(Game.S.PLAY)
+		game.st = 1.0
+		var e: Enemy = game.enemies[1]          # the guard inside the box
+		game.player.position = _behind(e, 30.0)
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_F
+		key.pressed = true
+		Input.parse_input_event(key)
+	elif k == 4:
+		_expect(game.player.melee_t >= 0.0, "F key starts a melee swing")
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_F
+		key.pressed = false
+		Input.parse_input_event(key)
+	elif k == 12:
+		# controller: right stick toward the guard, then X
+		var e: Enemy = game.enemies[1]
+		game.player.position = _behind(e, 30.0)
+		game.player.melee_cd = 0.0
+		var d := game.iso_dir((e.position - game.player.position).angle())
+		_axis(JOY_AXIS_RIGHT_X, d.x)
+		_axis(JOY_AXIS_RIGHT_Y, d.y)
+	elif k == 16:
+		_btn(JOY_BUTTON_X, true)
+	elif k == 20:
+		_btn(JOY_BUTTON_X, false)
+		_axis(JOY_AXIS_RIGHT_X, 0.0)
+		_axis(JOY_AXIS_RIGHT_Y, 0.0)
+	elif k == 25:
+		_expect(game.enemies.size() == 1, "melee from behind kills")
+		_expect(game.enemies[0].st == Enemy.St.IDLE, "silent takedown goes unheard")
+		game.load_level(4)                      # Riot
+		game.set_state(Game.S.PLAY)
+		game.st = 1.0
+		var h: Enemy = null
+		for e in game.enemies:
+			if e.kind == "h":
+				h = e
+				break
+		game.player.position = h.position + Vector2.from_angle(h.a) * 32.0
+		game.player.aim = (h.position - game.player.position).angle()
+		game.player.start_melee()
+	elif k == 50:
+		var shields := game.enemies.filter(func(e): return e.kind == "h")
+		_expect(shields.size() == 2, "riot shield blocks a blow from the front")
+		var h: Enemy = shields[0]
+		h.stun = 1.5                            # as if dashed into
+		game.player.position = h.position + Vector2.from_angle(h.a) * 32.0
+		game.player.melee_cd = 0.0
+		game.player.aim = (h.position - game.player.position).angle()
+		game.player.start_melee()
+	elif k == 75:
+		_expect(game.enemies.filter(func(e): return e.kind == "h").size() == 1, "knocked-down shield can be executed")
+		mark = f
+		step = 31
 
 
 func _btn(b: JoyButton, down: bool) -> void:

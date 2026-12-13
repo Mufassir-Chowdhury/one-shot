@@ -21,7 +21,7 @@ func _center(s: String, y: float, size: int, col: Color, f: Font = Art.FONT) -> 
 
 func _hint(g: Game) -> String:
 	var h: String = Levels.DATA[g.lvl]["hint"]
-	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross"))
+	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross")).replace("{melee}", g.btn("F or right-click", "X", "Square"))
 
 
 static func fmt(t: float) -> String:
@@ -126,9 +126,9 @@ func _title(g: Game, t: float) -> void:
 	_center("One round. Fire it. Go get it back. Eight rooms, about five minutes.", 228, 19, Color("#fbe9ff"))
 	if not g.best.is_empty():
 		_center("Best: %d pts · %s · %d deaths" % [int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"])], 258, 16, Art.CYAN)
-	_center("Keyboard + mouse:  WASD move · aim with mouse · click fire · Space/Shift/right-click dash · R restart · Tab aim assist · M music", 306, 13, Color(1, 1, 1, 0.75))
-	_center("Controller:  left stick move · right stick aim · RT/RB fire · A/LB dash · Y restart · Start pause · Back aim assist", 328, 13, Color(1, 1, 1, 0.75))
-	_center("Guards only hear what's close. Stay out of their sight cones.", 356, 14, Color(1, 1, 1, 0.75))
+	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · Space/Shift dash · R restart · Tab aim assist · Esc pause", 306, 13, Color(1, 1, 1, 0.75))
+	_center("Controller:  left stick move · right stick aim · RT/RB fire · X melee · A/LB dash · Y restart · Start pause · Back aim assist", 328, 13, Color(1, 1, 1, 0.75))
+	_center("Guards only hear what's close. Strike from behind and nobody hears a thing.", 356, 14, Color(1, 1, 1, 0.75))
 	if sin(t * 5.0) > -0.3:
 		_center(g.btn("CLICK OR PRESS ENTER", "PRESS A OR START", "PRESS CROSS OR OPTIONS"), 424, 22, Art.BULLET, Art.TITLE)
 

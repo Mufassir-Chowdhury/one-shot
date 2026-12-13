@@ -67,6 +67,20 @@ func _draw() -> void:
 			draw_set_transform(g.iso(gh["p"]), 0.0, Vector2.ONE)
 			Art.figure(self, g.iso_dir(gh["a"]), 0.0, "p", {"alpha": al * 0.6, "body": Color(Art.CYAN, 0.5), "trim": Art.PINK, "ghost": true})
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if pl.alive and pl.melee_t >= 0.0:
+			# neon slash arc at chest height
+			var k := clampf(pl.melee_t / Player.MELEE_TIME, 0.0, 1.0)
+			var reach := Player.MELEE_RANGE + 8.0
+			var pts := PackedVector2Array()
+			var a0 := pl.melee_a - Player.MELEE_ARC
+			var span := Player.MELEE_ARC * 2.0 * minf(1.0, k * 1.6)
+			for i in 13:
+				var ang := a0 + span * i / 12.0
+				pts.append(g.iso(pl.position + Vector2.from_angle(ang) * reach) - Vector2(0, 16))
+			var al := 1.0 - k * 0.8
+			draw_polyline(pts, Color(Art.PINK, 0.2 * al), 12.0, true)
+			draw_polyline(pts, Color(Art.PINK, 0.6 * al), 5.0, true)
+			draw_polyline(pts, Color(1, 0.85, 0.95, al), 2.0, true)
 		if pl.alive:
 			var ps := g.iso(pl.position)
 			# x-ray outline so you never lose yourself behind a wall

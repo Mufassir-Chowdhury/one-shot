@@ -111,7 +111,8 @@ func _setup_input() -> void:
 	_act("aim_up", [_ja(JOY_AXIS_RIGHT_Y, -1.0)], 0.2)
 	_act("aim_down", [_ja(JOY_AXIS_RIGHT_Y, 1.0)], 0.2)
 	_act("fire", [_m(MOUSE_BUTTON_LEFT), _ja(JOY_AXIS_TRIGGER_RIGHT, 1.0), _jb(JOY_BUTTON_RIGHT_SHOULDER)], 0.4)
-	_act("dash", [_k(KEY_SPACE), _k(KEY_SHIFT), _m(MOUSE_BUTTON_RIGHT), _jb(JOY_BUTTON_A), _jb(JOY_BUTTON_LEFT_SHOULDER), _ja(JOY_AXIS_TRIGGER_LEFT, 1.0)], 0.4)
+	_act("dash", [_k(KEY_SPACE), _k(KEY_SHIFT), _jb(JOY_BUTTON_A), _jb(JOY_BUTTON_LEFT_SHOULDER), _ja(JOY_AXIS_TRIGGER_LEFT, 1.0)], 0.4)
+	_act("melee", [_k(KEY_F), _k(KEY_E), _m(MOUSE_BUTTON_RIGHT), _jb(JOY_BUTTON_X)], 0.5)
 	_act("restart", [_k(KEY_R), _jb(JOY_BUTTON_Y)], 0.5)
 	_act("assist", [_k(KEY_TAB), _jb(JOY_BUTTON_BACK)], 0.5)
 	_act("music", [_k(KEY_M)], 0.5)
@@ -657,7 +658,48 @@ func pickup() -> void:
 	burst(player.position, Art.BULLET, 10, 150.0, 0.3, 2.0)
 
 
-func kill(e: Enemy, dir: float) -> void:
+## A melee blow landing on e. Decides between kill, execution, silent
+## takedown, and a blocked strike.
+func melee_strike(e: Enemy, dir: float) -> void:
+	var from_front := Vector2.from_angle(e.a).dot(-Vector2.from_angle(dir)) > 0.3
+	if e.kind == "B":
+		if e.stun > 0.0:
+			_boss_damage(e, Vector2.from_angle(dir))
+			pop(e.position + Vector2(0, -10), "EXECUTE", Art.PINK)
+		else:
+			_blocked(e, dir)
+		return
+	if e.kind == "h" and e.stun <= 0.0 and from_front:
+		_blocked(e, dir)
+		e.struck_shield()
+		return
+	var pts := 150
+	var label := "SLASH"
+	var quiet := false
+	if e.stun > 0.0:
+		pts = 200
+		label = "EXECUTE"
+	elif e.st != Enemy.St.CHASE:
+		pts = 250
+		label = "SILENT"
+		quiet = true
+	score += pts
+	pop(e.position + Vector2(0, -12), "%s +%d" % [label, pts], Art.PINK)
+	Sfx.play("slash")
+	kill(e, dir, quiet)
+
+
+func _blocked(e: Enemy, dir: float) -> void:
+	Sfx.play("clank")
+	rumble(0.5, 0.2, 0.1)
+	shake = maxf(shake, 6.0)
+	burst(e.position, Color("#bfe3ff"), 12, 220.0, 0.3, 2.0)
+	pop(e.position + Vector2(0, -16), "BLOCKED", Color("#9fd2ff"))
+	player.recoil(dir)
+	noise(e.position, 3.0, false)
+
+
+func kill(e: Enemy, dir: float, quiet := false) -> void:
 	enemies.erase(e)
 	var b := Body.new()
 	b.game = self
@@ -675,12 +717,19 @@ func kill(e: Enemy, dir: float) -> void:
 	hitstop = 0.045
 	var where := e.position
 	e.queue_free()
-	noise(where, BODY_TILES, false)
+	noise(where, 1.0 if quiet else BODY_TILES, false)
 	if enemies.is_empty():
 		slow = 0.6
 
 
 func boss_hit(e: Enemy, u: Vector2, b: Bullet) -> void:
+	_boss_damage(e, u)
+	var fp := free_near(e.position, 70.0, 140.0)
+	b.ground(fp, Vector2.ZERO)
+	burst(fp, Art.BULLET, 8, 120.0, 0.3, 2.0)
+
+
+func _boss_damage(e: Enemy, u: Vector2) -> void:
 	e.hp -= 1
 	e.hurt = 0.25
 	Sfx.play("boss")
@@ -710,9 +759,6 @@ func boss_hit(e: Enemy, u: Vector2, b: Bullet) -> void:
 			g.react = 0.5
 			enemies.append(g)
 			burst(pts[i], Color("#ff6a3d"), 12, 160.0, 0.4, 3.0)
-	var fp := free_near(e.position, 70.0, 140.0)
-	b.ground(fp, Vector2.ZERO)
-	burst(fp, Art.BULLET, 8, 120.0, 0.3, 2.0)
 
 
 func on_knockdown(e: Enemy) -> void:
