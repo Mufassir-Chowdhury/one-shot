@@ -65,6 +65,8 @@ var stun := 0.0
 var knock := Vector2.ZERO
 var walk := 0.0
 var hurt := 0.0
+var flinch := 0.0      # recoil from a blow that didn't kill
+var flinch_dir := Vector2.ZERO
 var sees := false
 var path := PackedVector2Array()
 var path_i := 0
@@ -148,6 +150,29 @@ func enter_chase(call_out: bool) -> void:
 		game.shout(self)
 
 
+## A blow that lands without killing: rock back from it.
+func take_blow(u: Vector2, amount: float) -> void:
+	flinch = 0.3
+	flinch_dir = u
+	knock = u * 160.0 * amount
+	if stun <= 0.0:
+		velocity = knock * game.ts
+		move_and_slide()
+
+
+## Heavy or spin into the shield: it's knocked aside and he's wide open.
+func guard_break(u: Vector2) -> void:
+	stun = 1.3
+	knock = u * 260.0
+	windup = 0.0
+	charging = 0.0
+	aim_t = 0.0
+	flinch = 0.35
+	flinch_dir = u
+	hurt = 0.15
+	last_seen = game.player.position
+
+
 func struck_shield() -> void:
 	last_seen = game.player.position
 	enter_chase(true)
@@ -163,6 +188,7 @@ func _physics_process(delta: float) -> void:
 	if dt <= 0.0:
 		return
 	hurt -= dt
+	flinch -= dt
 	var p := game.player
 	var to_p := p.position - position
 	var d := to_p.length()
@@ -515,6 +541,7 @@ func _shoot() -> void:
 		b.game = game
 		b.position = position + Vector2.from_angle(ang) * r
 		b.vel = Vector2.from_angle(ang) * (430.0 if kind == "B" else 600.0)
+		b.shooter = self
 		game.ents.add_child(b)
 	Sfx.play("eshot")
 	cd = 1.5 if kind == "B" else 1.1
@@ -543,4 +570,6 @@ func draw_view(ci: CanvasItem) -> void:
 	o["move"] = game.iso_t.basis_xform(velocity / maxf(game.ts, 0.05)) / maxf(sp, 1.0)
 	if stun > 0.0:
 		o["stun"] = stun
+	if flinch > 0.0:
+		o["recoil"] = game.iso_t.basis_xform(flinch_dir) * (flinch / 0.3)
 	Art.figure(ci, dir, walk, kind, o)

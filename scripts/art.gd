@@ -89,6 +89,10 @@ static func figure(ci: CanvasItem, dir: Vector2, walk: float, kind: String, o :=
 	var side := Vector2(-dir.y, dir.x)
 	var bob := -absf(sin(walk)) * 1.8 * spd
 	var lean := md * 2.2 * spd + (dir * 2.5 if swing >= 0.0 else Vector2.ZERO)
+	var recoil: Vector2 = o.get("recoil", Vector2.ZERO)
+	lean += recoil * 6.0
+	if o.has("charge"):
+		lean -= dir * 2.0 * float(o["charge"])
 	var hip := Vector2(0, -13 + bob)
 	# legs: feet step along the movement direction, lift on the forward swing
 	for k in [-1.0, 1.0]:
@@ -254,12 +258,27 @@ static func _arms(ci: CanvasItem, dir: Vector2, side: Vector2, md: Vector2, spd:
 	var sleeve := Color(body.darkened(0.1), body.a)
 	var swing: float = o.get("swing", -1.0)
 	var held: String = o.get("held", "")
-	if swing >= 0.0:
-		# blade arm sweeps across the facing direction
+	if swing >= 0.0 or o.has("charge"):
+		# blade arm: slash sweeps across, backhand returns, spin goes all
+		# the way round, heavy comes from far back; charging holds it cocked
 		var k := ease(clampf(swing, 0.0, 1.0), 0.4)
+		var sk: String = o.get("swing_kind", "slash")
 		var ang := dir.angle() + lerpf(-1.9, 1.5, k)
+		var reach := 13.0
+		if o.has("charge"):
+			var ch: float = o["charge"]
+			ang = dir.angle() + lerpf(-1.9, -2.6, ch)
+			reach = 11.0
+		elif sk == "back":
+			ang = dir.angle() + lerpf(1.6, -1.8, k)
+		elif sk == "spin":
+			ang = dir.angle() + 1.1
+			reach = 15.0
+		elif sk == "heavy":
+			ang = dir.angle() + lerpf(-2.4, 0.6, ease(clampf(swing, 0.0, 1.0), 0.25))
+			reach = 16.0
 		var c := Vector2(0, -21 + bob) + lean
-		var hand := c + Vector2.from_angle(ang) * 13.0
+		var hand := c + Vector2.from_angle(ang) * reach
 		_limb(ci, sh_r if dir.x >= 0.0 else sh_l, hand, sleeve, skin)
 		_limb(ci, sh_l if dir.x >= 0.0 else sh_r, c + dir * 6.0 + Vector2(0, 3), sleeve, skin)
 		var tip := hand + Vector2.from_angle(ang) * 20.0

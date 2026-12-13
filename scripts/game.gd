@@ -65,6 +65,7 @@ var gore: Gore
 var zoom_kick := 0.0
 var floor_layer: Node2D
 var vis: Node2D
+var wall_at := {}      # Vector2i -> WallTile, for blood on walls
 var bodies_node: Node2D
 var iso_t := Transform2D(ISO_X, ISO_Y, ISO_ORIGIN)
 var ripples: Array = []
@@ -118,6 +119,7 @@ var combo := 0
 var combo_t := 0.0
 var combo_pts := 0
 var best_combo := 0
+var parries := 0
 var announce := ""
 var announce_t := 0.0
 var announce_col := Color.WHITE
@@ -605,6 +607,7 @@ func load_level(i: int) -> void:
 				pt.position = iso(Vector2(c * T + T / 2.0, r * T + T / 2.0))
 				vis.add_child(pt)
 	_place_lights(lamp_cells, start)
+	wall_at = {}
 	for r in ROWS:
 		for c in COLS:
 			if grid[r][c] != 1:
@@ -622,6 +625,7 @@ func load_level(i: int) -> void:
 			wt.lights = ((c * 7 + r * 13) % 5) == 0
 			wt.position = iso(Vector2(c * T + T / 2.0, r * T + T / 2.0))
 			vis.add_child(wt)
+			wall_at[Vector2i(c, r)] = wt
 
 	player = Player.new()
 	player.game = self
@@ -1169,22 +1173,42 @@ func pickup() -> void:
 
 ## A melee blow landing on e. Decides between kill, execution, silent
 ## takedown, and a blocked strike.
-func melee_strike(e: Enemy, dir: float) -> void:
-	var from_front := Vector2.from_angle(e.a).dot(-Vector2.from_angle(dir)) > 0.3
+func melee_strike(e: Enemy, dir: float, swing := "slash") -> void:
+	var u := Vector2.from_angle(dir)
+	var heavy := swing == "heavy"
+	var breaker := heavy or swing == "spin"
+	var from_front := Vector2.from_angle(e.a).dot(-u) > 0.3
 	if e.kind == "B":
 		if e.stun > 0.0:
-			_boss_damage(e, Vector2.from_angle(dir))
+			_boss_damage(e, u)
 			pop(e.position + Vector2(0, -10), "EXECUTE", Art.PINK)
+		elif heavy:
+			e.guard_break(u)
+			e.stun = 1.0
+			_impact(e, u, true)
+			pop(e.position + Vector2(0, -60), "STAGGERED", Color("#ffd23d"))
 		else:
 			_blocked(e, dir)
+			e.take_blow(u, 0.3)
 		return
 	if e.kind == "h" and e.stun <= 0.0 and from_front:
-		_blocked(e, dir)
-		e.struck_shield()
+		if breaker:
+			e.guard_break(u)
+			_impact(e, u, heavy)
+			Sfx.play("clank")
+			burst(e.position + u * -8.0, Color("#ffe2a8"), 16, 260.0, 0.3, 2.0)
+			pop(e.position + Vector2(0, -40), "GUARD BREAK", Color("#ffd23d"))
+			noise(e.position, 3.0, false)
+		else:
+			_blocked(e, dir)
+			e.take_blow(u, 0.7)
+			e.struck_shield()
 		return
-	if e.kind == "b" and e.stun <= 0.0 and e.hp > 1:
+	if e.kind == "b" and e.stun <= 0.0 and e.hp > 1 and not heavy:
 		Sfx.play("slash")
 		e.brute_hurt(Vector2.from_angle(dir))
+		e.take_blow(u, 0.2)
+		_impact(e, u, false)
 		player.recoil(dir)
 		return
 	var pts := 150
@@ -1197,17 +1221,115 @@ func melee_strike(e: Enemy, dir: float) -> void:
 		pts = 250
 		label = "SILENT"
 		quiet = true
-	Sfx.play("slash")
-	register_kill(e.position, pts, label)
-	# finisher: the bigger the chain, the messier it gets
+	# contextual finishers: the room is a weapon
+	var wall := _wall_behind(e.position, u, e.r)
 	var style := "bisect" if randf() < 0.5 else "behead"
-	if label == "EXECUTE":
+	if wall.x >= 0 and label != "EXECUTE":
+		style = "wallsmash"
+		label = "WALL SMASH"
+		pts += 150
+		quiet = false
+	elif heavy:
+		style = "shred" if e.kind != "b" else "stomp"
+		label = "CRUSHED" if e.kind == "b" else "HEAVY"
+		pts += 100
+	elif label == "EXECUTE":
 		style = "stomp"
 	elif label == "SILENT":
 		style = "behead"
-	if tier() >= 3:
+	elif swing == "spin":
+		style = "behead"
+		label = "SPIN"
+		pts += 50
+	elif swing == "back":
+		style = "bisect"
+	if tier() >= 3 and style != "wallsmash":
 		style = "shred"
+	Sfx.play("slash")
+	register_kill(e.position, pts, label)
 	kill(e, dir, quiet, style)
+	if style == "wallsmash":
+		_wall_smash(wall, e.position, u)
+
+
+## A wall cell just behind p along u, close enough to put someone into it.
+func _wall_behind(p: Vector2, u: Vector2, er: float) -> Vector2i:
+	for d in [er + 6.0, er + 14.0, er + 22.0]:
+		var q: Vector2 = p + u * d
+		var cell := cell_of(q)
+		if grid[cell.y][cell.x] == 1:
+			return cell
+		if grid[cell.y][cell.x] != 0:
+			return Vector2i(-1, -1)
+	return Vector2i(-1, -1)
+
+
+func _wall_smash(cell: Vector2i, p: Vector2, u: Vector2) -> void:
+	var wt: WallTile = wall_at.get(cell)
+	if wt:
+		wt.stains.append([randf_range(0.25, 0.75), randf_range(5.0, 8.0)])
+		wt.queue_redraw()
+	var at := p + u * 10.0
+	decals.splat(at, u.angle() + PI, 22)
+	gore.spray(at, u.angle() + PI, 30, 260.0, 18.0, 1.2)
+	burst(at, Color("#d8c7a8"), 10, 180.0, 0.4, 2.0)
+	Sfx.play("crunch")
+	Sfx.play("thud", -2.0)
+	shake = maxf(shake, 18.0)
+	hitstop = 0.14
+	zoom_kick = 0.1
+	rumble(0.8, 1.0, 0.25)
+
+
+## Weight on a blow that lands without a kill.
+func _impact(e: Enemy, u: Vector2, heavy: bool) -> void:
+	hitstop = maxf(hitstop, 0.09 if heavy else 0.05)
+	shake = maxf(shake, 12.0 if heavy else 6.0)
+	rumble(0.5, 0.9 if heavy else 0.4, 0.15)
+	burst(e.position - u * 6.0, Color("#ffe2a8"), 8, 200.0, 0.25, 1.8)
+	flash_light(e.position, Color("#ffd9a0"), 90.0, 1.2, 0.12)
+
+
+## The charged heavy lets go.
+func on_heavy(p: Player) -> void:
+	shake = maxf(shake, 5.0)
+	rumble(0.3, 0.6, 0.12)
+	burst(p.position, Color("#d8c7a8"), 8, 140.0, 0.3, 2.0)
+
+
+## Parry: a live swing meets an enemy round and sends it back at the shooter.
+func deflect(eb: EnemyBullet, p: Player) -> void:
+	var target: Vector2 = eb.position - eb.vel
+	if eb.shooter and is_instance_valid(eb.shooter):
+		target = eb.shooter.position
+	else:
+		var best := 1e9
+		for e in enemies:
+			if is_instance_valid(e) and p.position.distance_to(e.position) < best:
+				best = p.position.distance_to(e.position)
+				target = e.position
+	eb.friendly = true
+	eb.vel = (target - eb.position).normalized() * 900.0
+	parries += 1
+	Sfx.play("clank", 3.0)
+	Sfx.play("ricochet")
+	hitstop = maxf(hitstop, 0.1)
+	slow = maxf(slow, 0.35)
+	flash = maxf(flash, 0.25)
+	shake = maxf(shake, 8.0)
+	rumble(0.6, 0.8, 0.15)
+	burst(eb.position, Color("#ffe2a8"), 14, 260.0, 0.3, 2.0)
+	flash_light(eb.position, Color("#ffd9a0"), 110.0, 1.6, 0.12)
+	pop(eb.position + Vector2(0, -24), "PARRY", Color("#ffe2a8"))
+
+
+## A batted-back round finds a guard.
+func deflect_hit(e: Enemy, dir: float) -> void:
+	if e.kind == "B":
+		_boss_damage(e, Vector2.from_angle(dir))
+		return
+	register_kill(e.position, 400, "RETURN TO SENDER")
+	kill(e, dir, false, "blowback")
 
 
 func blocked(e: Enemy, dir: float) -> void:
@@ -1368,6 +1490,9 @@ func _finisher(e: Enemy, b: Body, dir: float, style: String) -> void:
 			zoom_kick = 0.09
 			shake = maxf(shake, 16.0)
 			Sfx.play("crunch")
+		"wallsmash":
+			b.vel = u * 260.0
+			gore.spray(p, dir + PI, 18, 220.0, 20.0, 0.8)
 		"shred":
 			b.vel = u * 80.0
 			if not hound:

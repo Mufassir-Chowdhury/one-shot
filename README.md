@@ -32,7 +32,7 @@ Movement and stick aim use screen directions (W is up on screen). The mouse aims
 | Move | WASD / arrows | Left stick / D-pad | Left stick / D-pad |
 | Aim | Mouse | Right stick (or move direction) | Right stick (or move direction) |
 | Fire | Left click | RT | R2 |
-| Melee | F / E / right click | RB / X | R1 / Square |
+| Melee (hold for a heavy) | F / E / right click | RB / X | R1 / Square |
 | Throw held item | G / middle click (or click with no bullet) | LB (or RT with no bullet) | L1 (or R2 with no bullet) |
 | Dash (knocks enemies down) | Space / Shift | A / LT | Cross / L2 |
 | Pause | Esc / P | Start | Options |
@@ -53,15 +53,24 @@ Controllers work everywhere, menus included, with no keyboard needed. The game s
 
 ## Melee
 
-A short, wide swing that reaches just past arm's length. With aim assist on, it turns toward the nearest enemy in front of you.
+The blade has a moveset (`scripts/player.gd`, `SWINGS`). With aim assist on, every blow turns toward the nearest enemy in front of you.
+
+- **String:** tap melee for a slash, tap again for a backhand, a third time for a spin that cuts all the way round. Presses during a blow are buffered, so you can mash or time it.
+- **Heavy:** hold melee. After the opening blow a ring closes around you; let go when it's full and you lunge forward with a heavy strike. The lunge blows doors open on the way.
+- **Parry:** any live swing bats enemy rounds back at whoever fired them. The game slows for a beat, and a returned round kills the shooter: **Return to sender**, 400.
+- **Guard break:** the spin and the heavy knock a riot shield aside from the front. He's stunned and open to an execute. A heavy kills a brute outright and staggers the boss.
+- **Hit reactions:** blows that don't kill still land: guards rock back, sparks fly, the game pauses on the impact and the pad rumbles.
 
 | Strike | Result | Points |
 |---|---|---|
 | Guard who hasn't seen you | **Silent** takedown. The body makes almost no noise. | 250 |
 | Guard knocked down by a dash | **Execute** | 200 |
 | Guard who is hunting you | **Slash** | 150 |
-| Riot shield, from the front | Blocked and pushed back. Hit them from the side or behind, or dash them first. | |
-| Boss | Blocked, unless knocked down by a dash. Then it takes a hit. | |
+| Guard with a wall right behind him | **Wall smash**: he goes into the wall, which keeps the stain | +150 |
+| Heavy kill | **Heavy** (a brute is **Crushed**) | +100 |
+| Spin kill | **Spin** | +50 |
+| Riot shield, from the front | Slash and backhand are blocked. Spin or heavy breaks the guard. | |
+| Boss | Blocked, unless knocked down (dash) or staggered (heavy). Then it takes a hit. | |
 
 Dash then melee is the main close-range combo.
 
@@ -72,6 +81,7 @@ Every melee kill plays a finisher, with a hit pause and a short camera punch:
 | Behead | Silent takedowns, and half of slashes | The head flies off and the neck sprays |
 | Bisect | The other half of slashes | The top half is flung away, and the legs drop |
 | Stomp | Executions | The head is crushed into the floor |
+| Wall smash | A guard with a wall right behind him | Slammed into the wall: blood on the wall face and a long splash down it |
 | Shred | Any melee kill at chain x4 or more | Head, arms and torso scatter across the room |
 
 Severed parts arc through the air, bounce, and stay on the floor for the rest of the room (`scripts/gore.gd`).

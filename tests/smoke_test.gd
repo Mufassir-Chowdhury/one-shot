@@ -87,6 +87,8 @@ func _physics_process(_delta: float) -> void:
 			_brute_flow()
 		37:
 			_alarm_flow()
+		38:
+			_melee2_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -512,7 +514,7 @@ func _alarm_flow() -> void:
 		_expect(not game.alarm, "a dead runner raises no alarm")
 		mark_n = 0
 		mark = f
-		step = 31
+		step = 38
 
 
 func _btn(b: JoyButton, down: bool) -> void:
@@ -606,3 +608,107 @@ func _finish() -> void:
 	else:
 		print("SMOKE TEST FAILED: ", failures)
 	get_tree().quit(0 if failures.is_empty() else 1)
+
+
+func _melee2_setup(i: int) -> void:
+	game.load_level(i)
+	game.set_state(Game.S.PLAY)
+	game.st = 1.0
+	game.aim_assist = false
+	for e in game.enemies:
+		e.stun = 30.0
+
+
+func _melee2_flow() -> void:
+	var k := f - mark
+	var pl := game.player
+	var T := Game.T
+	# --- the string: slash, backhand, spin
+	if k == 2:
+		_melee2_setup(0)
+		pl = game.player
+		for e in game.enemies:
+			e.position += Vector2(2000, 0)
+		pl.press_melee()
+		_expect(pl.swing == "slash", "first press is a slash")
+	elif k == 9:
+		pl.press_melee()
+		_expect(pl.queued, "a press mid-swing queues the next blow")
+	elif k == 20:
+		_expect(pl.melee_t >= 0.0 and pl.swing == "back", "string continues into a backhand")
+		pl.press_melee()
+	elif k == 40:
+		_expect(pl.swing == "spin", "third blow of the string is a spin")
+	# --- heavy breaks a riot shield from the front
+	elif k == 60:
+		_melee2_setup(4)
+		pl = game.player
+		var h: Enemy = null
+		for e in game.enemies:
+			if e.kind == "h":
+				h = e
+				break
+		h.stun = 0.0
+		thrown = h
+		pl.position = h.position + Vector2.from_angle(h.a) * 44.0
+		pl.aim = (h.position - pl.position).angle()
+		pl.hold_t = 0.6
+		pl.charge = Player.CHARGE_FULL
+		pl.release_melee()
+		_expect(pl.swing == "heavy", "released charge throws a heavy")
+	elif k == 85:
+		_expect(is_instance_valid(thrown) and thrown in game.enemies and thrown.stun > 0.0, "heavy breaks a riot guard instead of bouncing")
+	# --- parry sends a gunner's round back at him
+	elif k == 100:
+		_melee2_setup(3)
+		pl = game.player
+		var s: Enemy = null
+		for e in game.enemies:
+			if e.kind == "s":
+				for j in 8:
+					var ang: float = e.a + j * TAU / 8.0
+					var spot: Vector2 = e.position + Vector2.from_angle(ang) * 150.0
+					if not game.is_wall(spot) and game.los(e.position, spot):
+						s = e
+						pl.position = spot
+						break
+			if s:
+				break
+		thrown = s
+		var u: Vector2 = (pl.position - s.position).normalized()
+		var eb := EnemyBullet.new()
+		eb.game = game
+		eb.position = pl.position - u * 40.0
+		eb.vel = u * 600.0
+		eb.shooter = s
+		game.ents.add_child(eb)
+		pl._swing("slash", (-u).angle())
+	elif k == 130:
+		_expect(game.parries >= 1, "a swing parries an incoming round")
+		_expect(not (thrown in game.enemies), "parried round kills the shooter")
+	# --- wall smash: a guard against a wall goes into it
+	elif k == 145:
+		_melee2_setup(0)
+		pl = game.player
+		var g: Enemy = game.enemies[0]
+		var cell := Vector2i(-1, -1)
+		for r in range(1, Game.ROWS - 1):
+			for c in range(2, Game.COLS - 1):
+				if game.grid[r][c] == 1 and game.grid[r][c - 1] == 0 and game.grid[r][c - 2] == 0 and game.grid[r][c - 3] == 0 and game.wall_at.has(Vector2i(c, r)):
+					cell = Vector2i(c, r)
+					break
+			if cell.x >= 0:
+				break
+		g.stun = 0.0
+		g.position = Vector2((cell.x - 1) * T + T / 2.0, cell.y * T + T / 2.0)
+		g.st = Enemy.St.CHASE
+		pl.position = g.position - Vector2(36, 0)
+		pl.aim = 0.0
+		mark_n = cell.x * 100 + cell.y
+		pl._swing("slash", 0.0)
+	elif k == 165:
+		var wt: WallTile = game.wall_at[Vector2i(mark_n / 100, mark_n % 100)]
+		_expect(wt.stains.size() > 0, "a strike against a wall smashes the guard into it")
+		print("melee v2: parries=", game.parries)
+		mark = f
+		step = 31

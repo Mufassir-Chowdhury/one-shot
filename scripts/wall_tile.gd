@@ -17,6 +17,7 @@ var lights := false
 var door := false      # a closed door: kick it in
 var horiz := true      # door lies along x (blocks a north-south passage)
 var prop := ""         # furniture: crate, barrel, booth, table, desk, plant, couch
+var stains: Array = []  # [x along the face 0..1, size]: someone was put into this wall
 
 
 func _ready() -> void:
@@ -63,6 +64,8 @@ func _draw() -> void:
 		draw_line(D + U + Vector2(0, 1), C + U + Vector2(0, 1), Color(edge, 0.35), 1.0)
 		if lights:
 			_sconce(D.lerp(C, 0.5) + U * 0.55)
+		for st in stains:
+			_stain(D.lerp(C, st[0]) + U * 0.45, st[1])
 	draw_colored_polygon(PackedVector2Array([A + U, B + U, C + U, D + U]), top)
 	if open_n:
 		draw_line(A + U, B + U, Color(edge, 0.7), 1.0)
@@ -72,6 +75,19 @@ func _draw() -> void:
 		draw_line(C + U, D + U, edge, 1.2)
 	if open_w:
 		draw_line(D + U, A + U, Color(edge, 0.5), 1.0)
+
+
+## Blood on the wall face: an impact blot with runs dripping to the floor.
+func _stain(p: Vector2, sz: float) -> void:
+	var col := Color("#6a0a1c")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(p.x * 13.0 + sz * 7.0)
+	draw_circle(p, sz, Color(col, 0.9))
+	for i in 7:
+		draw_circle(p + Vector2(rng.randf_range(-sz, sz) * 1.4, rng.randf_range(-sz, sz) * 0.8), rng.randf_range(1.0, sz * 0.5), Color(col, 0.85))
+	for i in 4:
+		var x := p.x + rng.randf_range(-sz, sz)
+		draw_line(Vector2(x, p.y), Vector2(x, p.y + rng.randf_range(4.0, h * 0.5)), Color(col, 0.8), rng.randf_range(1.0, 2.0))
 
 
 ## Wall face material, drawn into the quad D-C-(C+U)-(D+U).

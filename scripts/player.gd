@@ -9,6 +9,18 @@ const MELEE_ARC := 1.05         # half-angle of the swing, radians (~60°)
 const MELEE_WINDUP := 0.05
 const MELEE_TIME := 0.2
 const MELEE_CD := 0.38
+const CHAIN_WINDOW := 0.32      # press again this soon after a swing to continue the string
+const CHARGE_START := 0.24      # hold melee this long to start charging a heavy
+const CHARGE_FULL := 0.5        # charge needed for the heavy to fire on release
+const PARRY_RANGE := 62.0       # enemy rounds this close to a live swing get batted back
+## The melee string: slash, backhand, spin; then the charged heavy.
+const SWINGS := {
+	"slash": {"arc": 1.05, "range": 40.0, "time": 0.2, "lunge": 170.0},
+	"back": {"arc": 1.05, "range": 40.0, "time": 0.2, "lunge": 150.0},
+	"spin": {"arc": PI, "range": 48.0, "time": 0.28, "lunge": 90.0},
+	"heavy": {"arc": 0.8, "range": 54.0, "time": 0.26, "lunge": 520.0},
+}
+const STRING := ["slash", "back", "spin"]
 
 var game: Game
 var r := 11.0
@@ -28,6 +40,13 @@ var melee_t := -1.0    # time since the swing started; < 0 means idle
 var melee_cd := 0.0
 var melee_a := 0.0
 var melee_hit := {}
+var swing := "slash"    # which move of the string is playing
+var string_i := 0       # position in the string of the next swing
+var chain_t := 0.0      # time left to continue the string
+var queued := false     # a press during a swing, played when it ends
+var hold_t := -1.0      # how long melee has been held; < 0 when released
+var charge := 0.0       # heavy charge, 0..CHARGE_FULL
+var lunge_t := 0.0
 
 
 func _ready() -> void:
@@ -77,6 +96,14 @@ func _physics_process(delta: float) -> void:
 		velocity = dash_dir * DASH_SPEED * game.ts
 		if dt > 0.0:
 			ghosts.append({"p": position, "a": aim, "t": 0.18})
+	elif lunge_t > 0.0:
+		# heavy lunge: committed, straight at the target; doors give way
+		var ld := game.door_ahead(position, melee_a, r + 12.0)
+		if ld.x >= 0:
+			game.kick_door(ld, Vector2.from_angle(melee_a))
+		velocity = Vector2.from_angle(melee_a) * 470.0 * game.ts
+		if dt > 0.0 and Engine.get_physics_frames() % 2 == 0:
+			ghosts.append({"p": position, "a": aim, "t": 0.12})
 	else:
 		if overdrive and dt > 0.0 and move_vel.length() > 60.0 and Engine.get_physics_frames() % 3 == 0:
 			ghosts.append({"p": position, "a": aim, "t": 0.14})
@@ -86,12 +113,24 @@ func _physics_process(delta: float) -> void:
 	dash_cd -= dt
 	inv -= dt
 	melee_cd -= dt
+	chain_t -= dt
+	if lunge_t > 0.0:
+		lunge_t -= dt
+		if lunge_t <= 0.0:
+			move_vel = Vector2.from_angle(melee_a) * 120.0
 	if melee_t >= 0.0:
 		melee_t += dt
-		if melee_t >= MELEE_WINDUP and melee_t <= MELEE_TIME:
+		if melee_t >= MELEE_WINDUP and melee_t <= swing_time():
 			_melee_hits()
-		if melee_t > MELEE_TIME:
+		if melee_t > swing_time():
 			melee_t = -1.0
+			chain_t = CHAIN_WINDOW
+			if swing == "spin" or swing == "heavy":
+				string_i = 0
+				melee_cd = MELEE_CD
+			if queued and alive:
+				queued = false
+				start_melee()
 	walk += move_vel.length() * dt * 0.09
 
 	if Input.is_action_just_pressed("fire") and game.st > 0.12:
@@ -106,8 +145,13 @@ func _physics_process(delta: float) -> void:
 		dash_t = 0.15
 		dash_cd = 0.3 if overdrive else 0.55
 		Sfx.play("dash")
-	if Input.is_action_just_pressed("melee") and melee_cd <= 0.0 and game.st > 0.12:
-		start_melee()
+	if game.st > 0.12:
+		if Input.is_action_just_pressed("melee"):
+			press_melee()
+		if Input.is_action_pressed("melee"):
+			hold_melee(dt)
+		elif hold_t >= 0.0:
+			release_melee()
 	var b := game.bullet
 	if not has and b and not b.flying and position.distance_to(b.position) < pickup_radius():
 		game.pickup()
@@ -122,6 +166,55 @@ func _physics_process(delta: float) -> void:
 				break
 
 
+## Melee button down: swing now, continue the string, or queue the next blow.
+func press_melee() -> void:
+	hold_t = 0.0
+	charge = 0.0
+	if melee_t >= 0.0:
+		if swing != "spin" and swing != "heavy":
+			queued = true   # buffered: plays the moment this blow ends
+		return
+	if melee_cd <= 0.0:
+		start_melee()
+
+
+## Held: once the opening swing is done, build up a heavy.
+func hold_melee(dt: float) -> void:
+	if hold_t < 0.0:
+		return
+	hold_t += dt
+	if hold_t >= CHARGE_START and melee_t < 0.0:
+		if charge <= 0.0:
+			Sfx.play("pick", -10.0)
+		charge = minf(CHARGE_FULL, charge + dt)
+		queued = false
+
+
+## Released: a full charge lets the heavy go.
+func release_melee() -> void:
+	hold_t = -1.0
+	if charge >= CHARGE_FULL and alive:
+		_swing("heavy", aim)
+		game.on_heavy(self)
+	charge = 0.0
+
+
+func charging() -> bool:
+	return charge > 0.0
+
+
+func swing_time() -> float:
+	return SWINGS[swing]["time"]
+
+
+func swing_arc() -> float:
+	return SWINGS[swing]["arc"]
+
+
+func swing_range() -> float:
+	return SWINGS[swing]["range"]
+
+
 func start_melee() -> void:
 	# a closed door in front gets kicked off its hinges instead
 	var dc := game.door_ahead(position, aim, 44.0)
@@ -132,40 +225,74 @@ func start_melee() -> void:
 		melee_hit = {}
 		Sfx.play("swing")
 		return
-	melee_a = aim
+	if chain_t <= 0.0:
+		string_i = 0
+	var kind: String = STRING[string_i]
+	string_i = (string_i + 1) % STRING.size()
+	_swing(kind, aim)
+
+
+func _swing(kind: String, toward: float) -> void:
+	swing = kind
+	melee_a = toward
 	# melee assist: swing at the closest enemy in a generous cone
 	var best := 1e9
+	var reach_extra := 14.0 if kind != "heavy" else 70.0
 	for e in game.enemies:
 		if not is_instance_valid(e):
 			continue
 		var to: Vector2 = e.position - position
-		var reach: float = MELEE_RANGE + e.r + 14.0
-		if to.length() < reach and absf(angle_difference(aim, to.angle())) < 1.4 and to.length() < best:
+		var reach: float = swing_range() + e.r + reach_extra
+		if to.length() < reach and absf(angle_difference(toward, to.angle())) < 1.4 and to.length() < best:
 			best = to.length()
 			melee_a = to.angle()
 	aim = melee_a
 	melee_t = 0.0
-	melee_cd = MELEE_CD
+	melee_cd = 0.06
 	melee_hit = {}
-	move_vel += Vector2.from_angle(melee_a) * 170.0
-	Sfx.play("swing")
+	queued = false
+	if kind != "heavy":
+		move_vel += Vector2.from_angle(melee_a) * float(SWINGS[kind]["lunge"])
+	else:
+		lunge_t = 0.14
+		inv = maxf(inv, 0.12)
+	Sfx.play("swing", 2.0 if kind == "heavy" else (0.0 if kind != "spin" else 1.0))
+	_parry()
 
 
 func _melee_hits() -> void:
+	_parry()
 	for e in game.enemies.duplicate():
 		if not is_instance_valid(e) or melee_hit.has(e):
 			continue
 		var to: Vector2 = e.position - position
-		if to.length() > MELEE_RANGE + e.r or absf(angle_difference(melee_a, to.angle())) > MELEE_ARC:
+		if to.length() > swing_range() + e.r or absf(angle_difference(melee_a, to.angle())) > swing_arc():
 			continue
 		melee_hit[e] = true
-		game.melee_strike(e, melee_a)
+		game.melee_strike(e, to.angle() if swing == "spin" else melee_a, swing)
+
+
+## A live blade bats incoming rounds back at whoever is in front.
+func _parry() -> void:
+	for nb in game.get_tree().get_nodes_in_group("enemy_bullets"):
+		var eb := nb as EnemyBullet
+		if eb == null or eb.friendly or eb.is_queued_for_deletion():
+			continue
+		var to: Vector2 = eb.position - position
+		if to.length() > PARRY_RANGE:
+			continue
+		if swing != "spin" and absf(angle_difference(melee_a, to.angle())) > swing_arc() + 0.5:
+			continue
+		game.deflect(eb, self)
 
 
 ## Pushed back after a blocked strike.
 func recoil(dir: float) -> void:
 	move_vel = -Vector2.from_angle(dir) * 260.0
 	melee_t = -1.0
+	lunge_t = 0.0
+	queued = false
+	string_i = 0
 
 
 func on_dash_hit() -> void:
@@ -178,10 +305,16 @@ func draw_view(ci: CanvasItem) -> void:
 	if not alive:
 		return
 	var al := 0.75 if (dash_t > 0.0 or inv > 0.0) else 1.0
-	var o := {"gun": melee_t < 0.0, "alpha": al, "move": game.iso_t.basis_xform(move_vel) / SPEED}
+	var o := {"gun": melee_t < 0.0 and charge <= 0.0, "alpha": al, "move": game.iso_t.basis_xform(move_vel) / SPEED}
 	if melee_t >= 0.0:
-		o["swing"] = melee_t / MELEE_TIME
-	Art.figure(ci, game.iso_dir(aim), walk, "p", o)
+		o["swing"] = melee_t / swing_time()
+		o["swing_kind"] = swing
+	elif charge > 0.0:
+		o["charge"] = charge / CHARGE_FULL
+	var face := aim
+	if melee_t >= 0.0 and swing == "spin":
+		face = melee_a - PI + TAU * ease(clampf(melee_t / swing_time(), 0.0, 1.0), 0.6)
+	Art.figure(ci, game.iso_dir(face), walk, "p", o)
 
 
 func pickup_radius() -> float:

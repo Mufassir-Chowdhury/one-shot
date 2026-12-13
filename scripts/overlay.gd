@@ -110,19 +110,33 @@ func _draw() -> void:
 			Art.figure(self, g.iso_dir(gh["a"]), 0.0, "p", {"alpha": al * 0.6, "body": Color(Art.CYAN, 0.5), "trim": Art.PINK, "ghost": true})
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if pl.alive and pl.melee_t >= 0.0:
-			# neon slash arc at chest height
-			var k := clampf(pl.melee_t / Player.MELEE_TIME, 0.0, 1.0)
-			var reach := Player.MELEE_RANGE + 8.0
-			var pts := PackedVector2Array()
-			var a0 := pl.melee_a - Player.MELEE_ARC
-			var span := Player.MELEE_ARC * 2.0 * minf(1.0, k * 1.6)
-			for i in 13:
-				var ang := a0 + span * i / 12.0
-				pts.append(g.iso(pl.position + Vector2.from_angle(ang) * reach) - Vector2(0, 16))
+			# steel smear at chest height: wide for the string, full circle
+			# for the spin, a thick short crescent for the heavy
+			var k := clampf(pl.melee_t / pl.swing_time(), 0.0, 1.0)
+			var arc := pl.swing_arc()
+			var reach := pl.swing_range() + 8.0
+			var back := pl.swing == "back"
+			var a0 := pl.melee_a + (arc if back else -arc)
+			var span := arc * 2.0 * minf(1.0, k * 1.6) * (-1.0 if back else 1.0)
 			var al := 1.0 - k * 0.8
-			draw_polyline(pts, Color(Art.PINK, 0.2 * al), 12.0, true)
-			draw_polyline(pts, Color(Art.PINK, 0.6 * al), 5.0, true)
-			draw_polyline(pts, Color(1, 0.85, 0.95, al), 2.0, true)
+			var thick := 1.0 if pl.swing != "heavy" else 2.2
+			var acc := Color(g.theme.get("accent", "#e8412c"))
+			for layer in 3:
+				var pts := PackedVector2Array()
+				var rr := reach - layer * 5.0
+				for i in 17:
+					var ang := a0 + span * i / 16.0
+					pts.append(g.iso(pl.position + Vector2.from_angle(ang) * rr) - Vector2(0, 16))
+				var cols := [Color(acc, 0.18 * al), Color(0.85, 0.88, 0.92, 0.45 * al), Color(1, 1, 1, 0.9 * al)]
+				var ws := [10.0, 5.0, 1.6]
+				draw_polyline(pts, cols[layer], ws[layer] * thick, true)
+		if pl.alive and pl.charging():
+			# heavy charge: a ring that closes, then a hard white when ready
+			var ch: float = pl.charge / Player.CHARGE_FULL
+			var c0 := g.iso(pl.position)
+			var full := ch >= 1.0
+			var col := Color(1, 1, 1, 0.9) if full and fmod(t * 12.0, 2.0) < 1.0 else Color("#ffd9a0", 0.7)
+			draw_arc(c0, 26.0 - 8.0 * ch, -PI / 2.0, -PI / 2.0 + TAU * ch, 32, col, 2.0 if not full else 3.0, true)
 		if pl.alive:
 			var ps := g.iso(pl.position)
 			# x-ray outline so you never lose yourself behind a wall
