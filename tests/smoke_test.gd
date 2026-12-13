@@ -1,0 +1,129 @@
+extends Node
+## Headless smoke test:  godot --headless res://tests/smoke_test.tscn
+## Drives the real game through its systems and exits non-zero on failure:
+##   1. aim assist locks on, a piercing shot drops a line of guards,
+##      and a guard out of earshot keeps standing watch
+##   2. a gunner who sees the player hunts and kills them
+##   3. every room loads and the run reaches the results screen
+
+var game: Game
+var f := 0          # physics frames
+var step := 0
+var mark := 0
+var last_lvl := -1
+var failures: Array = []
+
+
+func _ready() -> void:
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	game = scene.instantiate()
+	add_child(game)
+
+
+func _states() -> Array:
+	var out := []
+	for e in game.enemies:
+		out.append(Enemy.St.keys()[e.st])
+	return out
+
+
+func _physics_process(_delta: float) -> void:
+	f += 1
+	match step:
+		0:
+			if f == 5:
+				game.start_run()
+				game.load_level(1)
+				game.set_state(Game.S.PLAY)
+				game.st = 1.0
+				game.player.position = Vector2(10 * 32 + 16, 3 * 32 + 16)
+				game.player.aim = 0.06
+				game._update_assist()
+				if game.assist_target == null:
+					failures.append("aim assist did not lock on")
+				game.fire()
+				mark = f
+				step = 1
+		1:
+			if f == mark + 60:
+				var far: Enemy = null
+				for e in game.enemies:
+					if e.position.y > 300.0:
+						far = e
+				print("room 2 after shot: enemies left=", game.enemies.size(), " states=", _states())
+				if game.enemies.size() > 1:
+					failures.append("piercing shot did not drop the line of guards")
+				if far == null or far.st != Enemy.St.IDLE:
+					failures.append("distant guard reacted to a shot it should not hear")
+				game.player.position = game.bullet.position
+			if f == mark + 63:
+				if not game.player.has:
+					failures.append("could not pick the bullet back up")
+				# room 4: step into a gunner's sight line and wait
+				game.load_level(3)
+				game.set_state(Game.S.PLAY)
+				for e in game.enemies:
+					if e.kind == "s":
+						var spot: Vector2 = e.position + Vector2.from_angle(e.a) * 150.0
+						if not game.is_wall(spot) and game.los(e.position, spot):
+							game.player.position = spot
+							break
+				mark = f
+				step = 2
+		2:
+			if (f - mark) % 30 == 0:
+				print("  t=%.1fs " % ((f - mark) / 60.0), Game.S.keys()[game.state], " ", _states())
+			if game.state == Game.S.DEAD:
+				print("player killed by the AI after %.1fs" % ((f - mark) / 60.0))
+				game.start_run()
+				step = 3
+			elif f - mark > 600:
+				failures.append("gunner never killed a player standing in plain view")
+				game.start_run()
+				step = 3
+		3:
+			_force_rooms()
+	if f > 20000:
+		failures.append("timed out")
+		_finish()
+
+
+func _force_rooms() -> void:
+	if game.state == Game.S.END:
+		print("RUN COMPLETE grade=", game.end_info["grade"], " score=", game.end_info["score"])
+		_finish()
+		return
+	if game.state != Game.S.PLAY:
+		if game.state == Game.S.DEAD:
+			game.restart_level()
+		game.set_state(Game.S.PLAY)
+		return
+	if game.lvl != last_lvl:
+		last_lvl = game.lvl
+		mark = f
+		print("room ", game.lvl + 1, ": ", Levels.DATA[game.lvl]["name"], "  enemies=", game.enemies.size())
+	if f == mark + 3:
+		for e in game.enemies.duplicate():
+			if not is_instance_valid(e):
+				continue
+			if e.kind == "B":
+				while is_instance_valid(e) and e.hp > 0:
+					var b := Bullet.new()
+					b.game = game
+					game.ents.add_child(b)
+					game.boss_hit(e, Vector2.RIGHT, b)
+					b.queue_free()
+		for e in game.enemies.duplicate():
+			game.kill(e, 0.0)
+		game.bullet = null
+		game.player.has = true
+	if f == mark + 30:
+		game.player.position = game.exit_pos
+
+
+func _finish() -> void:
+	if failures.is_empty():
+		print("SMOKE TEST PASSED")
+	else:
+		print("SMOKE TEST FAILED: ", failures)
+	get_tree().quit(0 if failures.is_empty() else 1)
