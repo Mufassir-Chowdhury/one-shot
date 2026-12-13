@@ -86,7 +86,7 @@ func _bar(g: Game, t: float) -> void:
 	draw_rect(Rect2(160, 36, pw, 4), Color(0, 0, 0, 0.6))
 	draw_rect(Rect2(160, 36, pw * clampf(left / par, 0.0, 1.0), 4), pc)
 	draw_line(Vector2(160 + pw * (1.0 - Game.BLITZ_FRACTION), 34), Vector2(160 + pw * (1.0 - Game.BLITZ_FRACTION), 42), Color(1, 1, 1, 0.6), 1.0)
-	if not g.spotted and g.state == Game.S.PLAY:
+	if not g.spotted and g.state == Game.S.PLAY and not g.alarm:
 		_txt("UNSEEN", Vector2(290, 44), 12, Color(1, 1, 1, 0.55))
 
 	var has := g.player.has
@@ -122,6 +122,12 @@ func _bar(g: Game, t: float) -> void:
 		draw_rect(Rect2(Game.W / 2.0 - w / 2.0, Game.H - 82, w, 28), Color(0, 0, 0, 0.7 * al))
 		_txt(hint, Vector2(0, Game.H - 63), 15, Color(1, 1, 1, al), HORIZONTAL_ALIGNMENT_CENTER, Game.W)
 	_combo(g, t)
+	if g.alarm and g.state == Game.S.PLAY:
+		var pulse := 0.5 + 0.5 * sin(t * 10.0)
+		draw_rect(Rect2(0, 26, Game.W, 4), Color(1, 0.1, 0.15, 0.6 + 0.4 * pulse))
+		draw_rect(Rect2(0, Game.H - 4, Game.W, 4), Color(1, 0.1, 0.15, 0.6 + 0.4 * pulse))
+		draw_rect(Rect2(0, 0, Game.W, Game.H), Color(1, 0.05, 0.1, 0.06 * pulse))
+		_txt("ALARM", Vector2(0, 44), 14, Color(1, 0.2, 0.25, 0.6 + 0.4 * pulse), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 16)
 	if g.cleared and g.state == Game.S.PLAY:
 		var c := Art.CYAN if sin(t * 8.0) > 0.0 else Color.WHITE
 		_center("ROOM CLEAR · REACH THE EXIT" if has else "ROOM CLEAR · PICK UP YOUR BULLET", 50, 16, c)

@@ -79,6 +79,13 @@ Big, slow, masked, and in rooms 4 and 7.
 - **Too heavy to dash down:** you bounce off. Thrown bats and bottles stun him only briefly.
 - **The charge:** when he sees you he roars and a red runway lights up. Then he charges in a straight line and can't turn. It kills you, tramples any guard in the way (which counts as your kill), and bursts through doors. If he hits a wall he stuns himself for over two seconds: sidestep, then execute him.
 
+## Alarm runners
+
+The guards in yellow hi-vis vests and hard hats (rooms 5, 6 and 7) don't fight. When one spots you, he sprints for the nearest alarm panel (the consoles on the walls). A dashed line shows where he's going.
+
+- If he reaches the panel and holds the button for about a second (a red ring fills over his head), the siren goes off. Every guard in the room hunts you, and keeps being told where you are for as long as it rings. You also lose the Unseen bonus.
+- Kill him before he gets there for an **ALARM STOPPED** bonus (+150).
+
 ## Doors
 
 Some doorways have heavy doors (the striped slabs). Doors block sight and bullets.

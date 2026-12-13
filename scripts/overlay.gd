@@ -17,6 +17,11 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
+func _label_at(p: Vector2, s: String, c: Color) -> void:
+	draw_string_outline(Art.FONT, p - Vector2(30, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 60, 12, 3, Color(0, 0, 0, 0.8))
+	draw_string(Art.FONT, p - Vector2(30, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 60, 12, c)
+
+
 func _draw() -> void:
 	var g := game
 	var t := Time.get_ticks_msec() / 1000.0
@@ -39,6 +44,22 @@ func _draw() -> void:
 		for o in offs:
 			var to := g.iso(g.ray_end(e.position, e.a + o)) - Vector2(0, GUN_H)
 			Art.glow_line(self, from, to, Color(1, 0.1, 0.25, 0.3 + p * 0.7), 0.8 + p * 2.0)
+
+	# alarm runners: where they're headed and how close they are to pressing it
+	if not g.alarm:
+		for e in g.enemies:
+			if not is_instance_valid(e) or e.kind != "a" or e.st != Enemy.St.CHASE or e.panel == Vector2.INF:
+				continue
+			var a0 := g.iso(e.position) - Vector2(0, 20)
+			var a1 := g.iso(e.panel)
+			var n := int(a0.distance_to(a1) / 12.0)
+			for i in n:
+				if i % 2 == 0:
+					draw_line(a0.lerp(a1, float(i) / n), a0.lerp(a1, float(i + 1) / n), Color("#d8ff3a", 0.7), 2.0, true)
+			if e.press_t > 0.0:
+				var k: float = e.press_t / Enemy.PRESS_TIME
+				draw_arc(a0 - Vector2(0, 32), 10.0, -PI / 2.0, -PI / 2.0 + TAU * k, 24, Color("#ff2442"), 3.0, true)
+				_label_at(a0 - Vector2(0, 50), "ALARM", Color("#ff2442"))
 
 	# brute charge lanes: the red runway he's about to take
 	for e in g.enemies:

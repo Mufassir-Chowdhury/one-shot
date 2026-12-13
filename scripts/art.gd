@@ -29,6 +29,7 @@ const LOOK := {
 	"h": ["#0e1a33", "#3da5ff"],
 	"B": ["#2a2208", "#ffd23d"],
 	"b": ["#3a1610", "#ff8a00"],
+	"a": ["#3a3608", "#ffe030"],
 }
 
 
@@ -129,6 +130,10 @@ static func figure(ci: CanvasItem, dir: Vector2, walk: float, kind: String, o :=
 	else:
 		ci.draw_line(t0.lerp(t1, 0.3), t1 + Vector2(0, 2), Color(trim, 0.35 * trim.a), 1.2, true)
 	ci.draw_line(t1 + Vector2(-w1, 0), t1 + Vector2(w1, 0), trim, 1.5, true)
+	if kind == "a":
+		for yy in [0.45, 0.7]:
+			var y0 := t0.lerp(t1, yy)
+			ci.draw_line(y0 + Vector2(-w1 * 0.85, 0), y0 + Vector2(w1 * 0.85, 0), Color("#d8ff3a", a), 2.0, true)
 	if kind == "h" or kind == "b":
 		for k in [-1.0, 1.0]:
 			ellipse(ci, t1 + Vector2(k * (w1 - 1.0), 0.5), 4.5, 3.0, Color(body.lightened(0.15), a))
@@ -173,6 +178,12 @@ static func _head(ci: CanvasItem, head: Vector2, dir: Vector2, kind: String, ski
 		"h":
 			ci.draw_colored_polygon(_cap(head, r + 1.4, -0.2), Color("#16243f", a))
 			ci.draw_arc(head, r + 1.4, PI, TAU, 12, trim, 1.2, true)
+		"a":
+			# hard hat and radio antenna
+			ci.draw_colored_polygon(_cap(head, r + 0.8, 0.1), Color("#ffcc00", a))
+			ci.draw_line(head + Vector2(-r - 2.0, 0), head + Vector2(r + 2.0, 0), Color("#c99a00", a), 1.6, true)
+			ci.draw_line(head + Vector2(5, 2), head + Vector2(7, -12), Color(INK, a), 1.2, true)
+			glow_dot(ci, head + Vector2(7, -12), 1.2, Color(1, 0.2, 0.2, a))
 		"b":
 			# shaved head, scar, gas mask
 			ci.draw_line(head + Vector2(-2, -5), head + Vector2(1, -1), Color("#8a4a3a", a), 1.2, true)

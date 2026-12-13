@@ -78,6 +78,10 @@ var spawns: Array = []
 var items: Array = []         # Throwables lying around or in flight
 var doors := {}               # Vector2i -> {tile, body, horiz} for closed doors
 var slabs: Array = []         # doors knocked off their hinges, on the floor
+var panels: Array = []        # alarm panel spots (floor tiles against a wall)
+var alarm := false
+var alarm_t := 0.0
+var siren_t := 0.0
 var cleared := false
 var run_t := 0.0
 var lvl_t := 0.0
@@ -303,6 +307,7 @@ func _process(delta: float) -> void:
 	if state == S.PLAY:
 		_update_assist()
 		_update_slabs(delta * ts)
+		_update_alarm(delta)
 		_check_clear()
 		_check_exit()
 
@@ -452,6 +457,10 @@ func load_level(i: int) -> void:
 	items = []
 	doors = {}
 	slabs = []
+	panels = []
+	alarm = false
+	alarm_t = 0.0
+	siren_t = 0.0
 	pops = []
 	bullet = null
 	cleared = false
@@ -526,7 +535,9 @@ func load_level(i: int) -> void:
 				exit_pos = pos
 			elif ch == "S":
 				spawns.append(pos)
-			elif "gdshbB".contains(ch):
+			elif ch == "A":
+				panels.append(pos)
+			elif "gdshbaB".contains(ch):
 				foes.append([ch, pos])
 		grid.append(line)
 
@@ -894,6 +905,53 @@ func _update_slabs(dt: float) -> void:
 					_doored(e, v.normalized())
 
 
+# ---------------------------------------------------------------- alarm
+
+## The wall a panel is mounted on (the closest wall tile next to it).
+func panel_wall(p: Vector2) -> Vector2:
+	for o in [Vector2(0, -T), Vector2(-T, 0), Vector2(T, 0), Vector2(0, T)]:
+		if is_wall(p + o):
+			return p + o * 0.5
+	return p + Vector2(0, -T * 0.5)
+
+
+## Every guard in the room learns where you are, and keeps learning.
+func raise_alarm(by: Enemy) -> void:
+	if alarm:
+		return
+	alarm = true
+	alarm_t = 0.0
+	siren_t = 0.0
+	spotted = true
+	flash = maxf(flash, 0.6)
+	shake = maxf(shake, 8.0)
+	pop(by.position + Vector2(0, -44), "ALARM!", Color("#ff2442"))
+	toast("ALARM RAISED · EVERY GUARD IS HUNTING YOU")
+	for e in enemies:
+		if is_instance_valid(e):
+			e.last_seen = player.position
+			e.stun = 0.0 if e.stun < 0.5 else e.stun
+			if e.st != Enemy.St.CHASE:
+				e.enter_chase(false)
+
+
+func _update_alarm(delta: float) -> void:
+	if not alarm:
+		return
+	alarm_t += delta
+	siren_t -= delta
+	if siren_t <= 0.0 and alarm_t < 6.0:
+		Sfx.play("siren", -4.0)
+		siren_t = 0.75
+	# the whole building tracks you while it rings
+	if fmod(alarm_t, 1.0) < delta and player.alive:
+		for e in enemies:
+			if is_instance_valid(e) and e.kind != "B":
+				e.last_seen = player.position
+				if e.st != Enemy.St.CHASE and e.stun <= 0.0:
+					e.enter_chase(false)
+
+
 func brute_slam(e: Enemy) -> void:
 	e.stun = 2.4
 	e.knock = -e.charge_dir * 140.0
@@ -1122,6 +1180,10 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	_finisher(e, b, dir, style)
 	if e.kind == "g":
 		spawn_item("bat", free_near(e.position, 6.0, 26.0))
+	if e.kind == "a" and e.st == Enemy.St.CHASE and not alarm and not panels.is_empty():
+		var bonus := int(round(150 * mode_val("mult")))
+		score += bonus
+		pop(e.position + Vector2(0, -58), "ALARM STOPPED +%d" % bonus, Color("#d8ff3a"))
 	decals.splat(e.position, dir, 30 if e.kind == "B" else 14)
 	burst(e.position, Art.BLOOD, 16, 260.0, 0.5, 3.0)
 	Sfx.play("kill")

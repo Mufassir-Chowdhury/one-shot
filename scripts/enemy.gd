@@ -16,7 +16,9 @@ const INFO := {
 	"h": {"r": 13.0, "sp": 120.0, "col": "#4aa8ff", "hear": 1.0},
 	"B": {"r": 22.0, "sp": 90.0, "col": "#ffd23d", "hear": 1.0},
 	"b": {"r": 16.0, "sp": 125.0, "col": "#ff8a00", "hear": 1.0},
+	"a": {"r": 12.0, "sp": 150.0, "col": "#ffd23d", "hear": 1.1},
 }
+const PRESS_TIME := 0.9        # how long the runner must hold the alarm button
 const CHARGE_SPEED := 600.0
 const CHARGE_WINDUP := 0.65
 const CHARGE_TIME := 0.85
@@ -57,6 +59,8 @@ var windup := 0.0          # brute: roaring before a charge
 var charging := 0.0        # brute: time left in the charge
 var charge_dir := Vector2.RIGHT
 var charge_cd := 0.0
+var panel := Vector2.INF   # alarm runner: the panel he's running for
+var press_t := 0.0
 var stun := 0.0
 var knock := Vector2.ZERO
 var walk := 0.0
@@ -209,7 +213,7 @@ func _physics_process(delta: float) -> void:
 	if not p.alive:
 		return
 	if st == St.CHASE:
-		if kind != "s" and react <= 0.0 and p.dash_t <= 0.0 and p.inv <= 0.0 and d < r + p.r - 3.0:
+		if kind != "s" and not (kind == "a" and not game.alarm) and react <= 0.0 and p.dash_t <= 0.0 and p.inv <= 0.0 and d < r + p.r - 3.0:
 			game.player_die()
 	elif d < r + p.r + 2.0:
 		# bumped into an unaware guard
@@ -332,6 +336,10 @@ func _chase(dt: float, d: float, ang_p: float) -> void:
 	if kind == "h":
 		a = rotate_toward(a, ang_p if sees else (target - position).angle(), 3.2 * dt)
 
+	if kind == "a" and not game.alarm and not game.panels.is_empty():
+		_run_for_alarm(dt)
+		return
+
 	if kind == "b":
 		charge_cd -= dt
 		if windup > 0.0:
@@ -398,6 +406,26 @@ func _look_around(dt: float, speed: float) -> void:
 		look_a = a + randf_range(-1.6, 1.6)
 		look_t = randf_range(0.5, 1.0)
 	a = rotate_toward(a, look_a, speed * 2.2 * dt)
+
+
+## Alarm runner: ignores you and sprints for the nearest panel.
+func _run_for_alarm(dt: float) -> void:
+	if panel == Vector2.INF:
+		var best := INF
+		for q in game.panels:
+			var l := game.path_len(position, q)
+			if l < best:
+				best = l
+				panel = q
+	if position.distance_to(panel) > 14.0:
+		press_t = 0.0
+		_go(panel, sp * 1.3, dt)
+		return
+	velocity = Vector2.ZERO
+	a = rotate_toward(a, (game.panel_wall(panel) - position).angle(), 10.0 * dt)
+	press_t += dt
+	if press_t >= PRESS_TIME:
+		game.raise_alarm(self)
 
 
 ## Brute charge: straight line, can't turn. Tramples guards, bursts doors,
@@ -507,6 +535,8 @@ func draw_view(ci: CanvasItem) -> void:
 	o["gun"] = kind == "s" or kind == "B"
 	o["shield"] = kind == "h" and stun <= 0.0
 	o["held"] = "bat" if kind == "g" else ""
+	if kind == "a" and st == St.CHASE and not game.alarm:
+		o["move"] = Vector2.ZERO if press_t > 0.0 else o.get("move", Vector2.ZERO)
 	o["scale"] = 1.6 if kind == "B" else (1.3 if kind == "b" else 1.0)
 	if kind == "b" and (windup > 0.0 or charging > 0.0):
 		o["trim"] = Color("#ff2442") if fmod(Time.get_ticks_msec() / 70.0, 2.0) < 1.0 else Color.WHITE

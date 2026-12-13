@@ -85,6 +85,8 @@ func _physics_process(_delta: float) -> void:
 			_door_flow()
 		36:
 			_brute_flow()
+		37:
+			_alarm_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -460,6 +462,49 @@ func _brute_flow() -> void:
 		thrown.st = Enemy.St.CHASE
 	elif k == 100:
 		_expect(game.enemies.size() == mark_n - 1, "a charging brute tramples a guard in his way")
+		mark_n = 0
+		mark = f
+		step = 37
+
+
+func _alarm_setup() -> Enemy:
+	game.load_level(4)
+	game.set_state(Game.S.PLAY)
+	game.st = 1.0
+	var r: Enemy = null
+	for e in game.enemies:
+		if e.kind == "a":
+			r = e
+		else:
+			e.stun = 30.0
+	game.player.position = Vector2(14 * Game.T, 2 * Game.T)
+	r.last_seen = game.player.position
+	r.enter_chase(true)
+	return r
+
+
+func _alarm_flow() -> void:
+	var k := f - mark
+	if k == 2:
+		thrown = _alarm_setup()
+		_expect(game.panels.size() == 2, "room 5 has two alarm panels")
+	elif k > 2 and k < 600 and mark_n == 0:
+		if game.alarm:
+			mark_n = 1
+			print("alarm raised after %.1fs" % ((k - 2) / 60.0))
+			_expect(game.enemies.all(func(e): return e.st == Enemy.St.CHASE), "the alarm sends every guard after you")
+			_expect(game.spotted, "an alarm counts as being spotted")
+			thrown = _alarm_setup()
+			mark = f - 700
+	elif k == 600:
+		_expect(false, "alarm runner reaches a panel and raises the alarm")
+	elif k == 715:
+		var before := game.score
+		game.kill(thrown, 0.0)
+		_expect(game.score > before, "dropping a runner on his way pays a bonus")
+	elif k == 900:
+		_expect(not game.alarm, "a dead runner raises no alarm")
+		mark_n = 0
 		mark = f
 		step = 31
 

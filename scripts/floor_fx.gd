@@ -45,6 +45,22 @@ func _draw() -> void:
 		draw_colored_polygon(pts, cc)
 		draw_arc(e.position, 92.0, e.a - Enemy.CONE, e.a + Enemy.CONE, 12, Color(cc, minf(1.0, cc.a * 3.0)), 1.5, true)
 
+	# alarm panels: a console on the wall, red and strobing once triggered
+	for q in g.panels:
+		var w: Vector2 = g.panel_wall(q)
+		var u: Vector2 = (w - q).normalized()
+		var c: Vector2 = q + u * 9.0
+		var side := u.orthogonal()
+		var col := Color("#ff2442") if g.alarm else Color("#d8ff3a")
+		var lit := g.alarm and fmod(t * 6.0, 1.0) < 0.5
+		draw_colored_polygon(PackedVector2Array([c + side * 9 - u * 5, c - side * 9 - u * 5, c - side * 9 + u * 6, c + side * 9 + u * 6]), Color("#1a1620"))
+		draw_rect(Rect2(c - Vector2(9, 9), Vector2(18, 18)), Color(col, 0.0), false)
+		draw_line(c + side * 9 - u * 5, c - side * 9 - u * 5, col, 2.0, true)
+		draw_circle(c, 3.2, col if (lit or not g.alarm) else Color(col, 0.4))
+		draw_circle(c, 6.0 + p * 4.0, Color(col, 0.12 if not g.alarm else 0.3))
+		if g.alarm:
+			draw_circle(q, 28.0 + 10.0 * sin(t * 12.0), Color(1, 0.1, 0.15, 0.08))
+
 	# doors knocked off their hinges
 	for s in g.slabs:
 		draw_set_transform(s["p"], s["rot"], Vector2.ONE)
