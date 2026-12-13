@@ -45,6 +45,16 @@ func _draw() -> void:
 		draw_colored_polygon(pts, cc)
 		draw_arc(e.position, 92.0, e.a - Enemy.CONE, e.a + Enemy.CONE, 12, Color(cc, minf(1.0, cc.a * 3.0)), 1.5, true)
 
+	# doors knocked off their hinges
+	for s in g.slabs:
+		draw_set_transform(s["p"], s["rot"], Vector2.ONE)
+		draw_rect(Rect2(-15, -4, 30, 8), Color("#3a3040"))
+		draw_rect(Rect2(-15, -4, 30, 8), Color(Art.PINK, 0.5), false, 1.0)
+		for i in 4:
+			draw_line(Vector2(-11 + i * 7, -4), Vector2(-14 + i * 7, 4), Color("#ffb000", 0.45), 1.0)
+		draw_circle(Vector2(10, 0), 1.6, Art.CYAN)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	# throwables lying on the floor
 	for it in g.items:
 		if is_instance_valid(it) and not it.flying:

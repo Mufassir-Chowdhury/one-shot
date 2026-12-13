@@ -384,6 +384,10 @@ func _go(target: Vector2, spd: float, dt: float, face := true) -> bool:
 			dir = (path[path_i] - position).normalized()
 		else:
 			dir = to.normalized()
+	if dir != Vector2.ZERO:
+		var dc := game.door_ahead(position, dir.angle(), r + 10.0)
+		if dc.x >= 0:
+			game.guard_open_door(dc, dir)
 	velocity = dir * spd * game.ts
 	move_and_slide()
 	walk += spd * dt * 0.09

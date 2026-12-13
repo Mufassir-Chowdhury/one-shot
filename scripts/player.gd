@@ -70,6 +70,9 @@ func _physics_process(delta: float) -> void:
 
 	var overdrive := game.perk("OVERDRIVE")
 	if dash_t > 0.0:
+		var dd := game.door_ahead(position, dash_dir.angle(), r + 12.0)
+		if dd.x >= 0:
+			game.kick_door(dd, dash_dir)
 		dash_t -= dt
 		velocity = dash_dir * DASH_SPEED * game.ts
 		if dt > 0.0:
@@ -120,6 +123,15 @@ func _physics_process(delta: float) -> void:
 
 
 func start_melee() -> void:
+	# a closed door in front gets kicked off its hinges instead
+	var dc := game.door_ahead(position, aim, 44.0)
+	if dc.x >= 0:
+		game.kick_door(dc, Vector2.from_angle(aim))
+		melee_t = 0.0
+		melee_cd = MELEE_CD
+		melee_hit = {}
+		Sfx.play("swing")
+		return
 	melee_a = aim
 	# melee assist: swing at the closest enemy in a generous cone
 	var best := 1e9

@@ -71,6 +71,14 @@ Every melee kill plays a finisher, with a hit pause and a short camera punch:
 
 Severed parts arc through the air, bounce, and stay on the floor for the rest of the room (`scripts/gore.gd`).
 
+## Doors
+
+Some doorways have heavy doors (the striped slabs). Doors block sight and bullets.
+
+- **Kick it:** melee facing a door, or dash into it, blasts it off its hinges. The door flies through the doorway and flattens anyone behind it. They stay down long enough to execute. A kick is loud (3 tiles).
+- **Shoot it:** your bullet blows a door open and keeps flying.
+- **Guards** open doors by hand when they walk through: quietly, and the door just swings aside.
+
 ## Throwables
 
 Walk over a bottle, knife or bat to pick it up. You carry one at a time,

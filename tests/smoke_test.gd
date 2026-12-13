@@ -81,6 +81,8 @@ func _physics_process(_delta: float) -> void:
 			_mode_flow()
 		34:
 			_item_flow()
+		35:
+			_door_flow()
 		31:
 			# room 4: step into a gunner's sight line and wait
 			game.load_level(3)
@@ -348,6 +350,49 @@ func _item_flow() -> void:
 	elif k == 70:
 		print("bottle lure: guard state ", Enemy.St.keys()[thrown.st])
 		_expect(thrown.st == Enemy.St.INVESTIGATE, "shattered bottle lures a guard")
+		mark = f
+		step = 35
+
+
+func _door_flow() -> void:
+	var k := f - mark
+	var T := Game.T
+	if k == 2:
+		game.load_level(0)
+		game.set_state(Game.S.PLAY)
+		game.st = 1.0
+		_expect(game.doors.size() == 3, "room 1 has three door tiles")
+		# a guard stands right behind the single door; kick it in from the south
+		var dc := Vector2(18 * T + T / 2.0, 9 * T + T / 2.0)
+		thrown = game.enemies[1] if game.enemies[1].position.y > 150.0 else game.enemies[0]
+		thrown.position = dc + Vector2(0, -36)
+		thrown.prev_pos = thrown.position
+		game.player.position = dc + Vector2(0, 30)
+		game.player.aim = -PI / 2.0
+		game.player.melee_cd = 0.0
+		game.player.start_melee()
+		_expect(not game.doors.has(Vector2i(18, 9)), "melee kicks a door open")
+	elif k == 12:
+		_expect(thrown.stun > 0.0, "kicked door flattens the guard behind it")
+		# dash into a double door
+		game.player.position = Vector2(8 * T + T / 2.0, 6 * T + T)
+		game.player.dash_dir = Vector2.RIGHT
+		game.player.dash_t = 0.15
+	elif k == 22:
+		_expect(game.doors.is_empty(), "dashing into a double door kicks both leaves")
+		# a guard boxed in behind a door lets himself out to chase you
+		game.load_level(3)
+		game.set_state(Game.S.PLAY)
+		for e in game.enemies:
+			if e.kind == "g":
+				thrown = e
+			else:
+				e.stun = 30.0
+		game.player.position = Vector2(16 * T + T / 2.0, 10 * T + T / 2.0)
+		thrown.last_seen = game.player.position
+		thrown.enter_chase(false)
+	elif k == 200:
+		_expect(not (game.doors.has(Vector2i(15, 8)) and game.doors.has(Vector2i(16, 8))), "guards open doors themselves")
 		mark = f
 		step = 31
 

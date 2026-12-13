@@ -76,6 +76,8 @@ var bullet: Bullet = null
 var exit_pos := Vector2.ZERO
 var spawns: Array = []
 var items: Array = []         # Throwables lying around or in flight
+var doors := {}               # Vector2i -> {tile, body, horiz} for closed doors
+var slabs: Array = []         # doors knocked off their hinges, on the floor
 var cleared := false
 var run_t := 0.0
 var lvl_t := 0.0
@@ -300,6 +302,7 @@ func _process(delta: float) -> void:
 		set_state(S.PLAY)
 	if state == S.PLAY:
 		_update_assist()
+		_update_slabs(delta * ts)
 		_check_clear()
 		_check_exit()
 
@@ -447,6 +450,8 @@ func load_level(i: int) -> void:
 	bodies = []
 	spawns = []
 	items = []
+	doors = {}
+	slabs = []
 	pops = []
 	bullet = null
 	cleared = false
@@ -512,7 +517,7 @@ func load_level(i: int) -> void:
 		for c in COLS:
 			var ch := row[c] if c < row.length() else "#"
 			var pos := Vector2(c * T + T / 2.0, r * T + T / 2.0)
-			line.append(1 if ch == "#" else 0)
+			line.append(1 if ch == "#" else (2 if ch == "D" else 0))
 			if ch == "#":
 				astar.set_point_solid(Vector2i(c, r), true)
 			elif ch == "P":
@@ -543,6 +548,10 @@ func load_level(i: int) -> void:
 				c += 1
 
 	art.setup(grid, pal)
+	for r in ROWS:
+		for c in COLS:
+			if grid[r][c] == 2:
+				_make_door(Vector2i(c, r), pal)
 	for r in ROWS:
 		for c in COLS:
 			if grid[r][c] != 1:
@@ -636,7 +645,7 @@ func is_wall(p: Vector2) -> bool:
 	var r := int(floor(p.y / T))
 	if c < 0 or r < 0 or c >= COLS or r >= ROWS:
 		return true
-	return grid[r][c] == 1
+	return grid[r][c] != 0
 
 
 func cell_of(p: Vector2) -> Vector2i:
@@ -771,6 +780,126 @@ func fire() -> void:
 	rumble(0.2, 0.5, 0.12)
 	burst(start, Art.BULLET, 8, 260.0, 0.15, 2.0)
 	noise(player.position, GUNSHOT_TILES, true)
+
+
+# ---------------------------------------------------------------- doors
+
+func _make_door(cell: Vector2i, p: Array) -> void:
+	var horiz: bool = (cell.x > 0 and grid[cell.y][cell.x - 1] != 0) or (cell.x < COLS - 1 and grid[cell.y][cell.x + 1] != 0)
+	var body := StaticBody2D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(T, T)
+	cs.shape = rect
+	body.position = Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0)
+	body.add_child(cs)
+	world.add_child(body)
+	var wt := WallTile.new()
+	wt.game = self
+	wt.c = cell.x
+	wt.r = cell.y
+	wt.pal = p
+	wt.door = true
+	wt.horiz = horiz
+	wt.h = 16.0
+	wt.open_s = true
+	wt.position = iso(body.position)
+	vis.add_child(wt)
+	doors[cell] = {"tile": wt, "body": body, "horiz": horiz}
+
+
+func is_door(p: Vector2) -> bool:
+	return p.x >= 0.0 and p.y >= 0.0 and doors.has(cell_of(p))
+
+
+## A closed door just ahead of p in direction ang, or (-1, -1).
+func door_ahead(p: Vector2, ang: float, reach := 40.0) -> Vector2i:
+	var d := 8.0
+	while d <= reach:
+		var c := cell_of(p + Vector2.from_angle(ang) * d)
+		if doors.has(c):
+			return c
+		d += 6.0
+	return Vector2i(-1, -1)
+
+
+## Kicks a door (and the rest of a double door) off its hinges.
+func kick_door(cell: Vector2i, u: Vector2) -> void:
+	if not doors.has(cell):
+		return
+	var group := [cell]
+	var i := 0
+	while i < group.size():
+		for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = group[i] + o
+			if doors.has(n) and not group.has(n):
+				group.append(n)
+		i += 1
+	var center := Vector2.ZERO
+	for c in group:
+		center += _open_door(c, u, true)
+	center /= group.size()
+	Sfx.play("kick")
+	shake = maxf(shake, 10.0)
+	hitstop = maxf(hitstop, 0.05)
+	rumble(0.6, 0.4, 0.15)
+	burst(center, Color("#ffd9a0"), 14, 260.0, 0.3, 2.0)
+	noise(center, 3.0, false)
+
+
+## Guards open doors by hand: quiet, and the door swings aside.
+func guard_open_door(cell: Vector2i, u: Vector2) -> void:
+	if doors.has(cell):
+		_open_door(cell, u, false)
+		Sfx.play("door", -8.0)
+
+
+func _open_door(cell: Vector2i, u: Vector2, kicked: bool) -> Vector2:
+	var d: Dictionary = doors[cell]
+	doors.erase(cell)
+	grid[cell.y][cell.x] = 0
+	d["tile"].queue_free()
+	d["body"].queue_free()
+	var center := Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0)
+	var rot := 0.0 if d["horiz"] else PI / 2.0
+	if kicked:
+		# fly through along the passage, not along the wall
+		var push := Vector2(0, signf(u.y) if absf(u.y) > 0.01 else 1.0) if d["horiz"] else Vector2(signf(u.x) if absf(u.x) > 0.01 else 1.0, 0)
+		slabs.append({"p": center + push * 6.0, "rot": rot, "v": push * 560.0 + u * 80.0, "spin": randf_range(-2.5, 2.5), "kicked": true, "hit": {}})
+	else:
+		var along := Vector2(T * 0.5 - 3.0, 0) if d["horiz"] else Vector2(0, T * 0.5 - 3.0)
+		var away := Vector2(0, signf(u.y) * T * 0.5) if d["horiz"] else Vector2(signf(u.x) * T * 0.5, 0)
+		slabs.append({"p": center + along * (1.0 if randf() < 0.5 else -1.0) + away, "rot": rot + PI / 2.0, "v": Vector2.ZERO, "spin": 0.0, "kicked": false, "hit": {}})
+	return center
+
+
+func _update_slabs(dt: float) -> void:
+	for s in slabs:
+		var v: Vector2 = s["v"]
+		if v.length() < 15.0:
+			continue
+		var np: Vector2 = s["p"] + v * dt
+		if is_wall(np):
+			s["v"] = -v * 0.15
+		else:
+			s["p"] = np
+			s["rot"] += s["spin"] * dt * v.length() / 560.0
+		s["v"] = s["v"] * maxf(0.0, 1.0 - 4.5 * dt)
+		if s["kicked"] and v.length() > 120.0:
+			for e in enemies:
+				if is_instance_valid(e) and not s["hit"].has(e) and e.position.distance_to(s["p"]) < e.r + 16.0:
+					s["hit"][e] = true
+					_doored(e, v.normalized())
+
+
+func _doored(e: Enemy, u: Vector2) -> void:
+	e.stun = 0.6 if e.kind == "B" else 2.2
+	e.knock = u * (120.0 if e.kind == "B" else 380.0)
+	e.aim_t = 0.0
+	on_knockdown(e)
+	pop(e.position + Vector2(0, -40), "DOOR'D", Color("#ffd9a0"))
 
 
 # ---------------------------------------------------------------- throwables

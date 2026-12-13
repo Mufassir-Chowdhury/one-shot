@@ -52,6 +52,9 @@ func _physics_process(delta: float) -> void:
 		trail.pop_front()
 	for i in steps:
 		var np := position + u * 4.0
+		if game.is_door(np):
+			# a round blasts a door clean off and keeps going
+			game.kick_door(game.cell_of(np), u)
 		if game.is_wall(np):
 			game.burst(position, Art.BULLET, 10, 220.0, 0.25, 2.0)
 			Sfx.play("clank")
