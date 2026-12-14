@@ -56,6 +56,8 @@ var pedestals: Array = []     # {p, kind, id, price, hold, i}
 var safe_sel := 0
 var wipe := 0.0               # black fade between rooms
 var gate_msg_t := 0.0
+var show_perf := false        # F3: frame rate, memory and GPU readout
+var perf_log_t := 0.0
 var title_sel := 0            # title menu: 0 start, 1 exit
 const TITLE_START := Rect2(W / 2.0 - 170, 446, 160, 40)
 const TITLE_EXIT := Rect2(W / 2.0 + 10, 446, 160, 40)
@@ -181,6 +183,7 @@ func _ready() -> void:
 	hud.game = self
 	layer.add_child(hud)
 	_load_best()
+	_cap_frame_rate()
 	load_level(0)
 	set_state(S.TITLE)
 
@@ -204,6 +207,7 @@ func _setup_input() -> void:
 	_act("assist", [_k(KEY_TAB), _jb(JOY_BUTTON_BACK)], 0.5)
 	_act("music", [_k(KEY_M)], 0.5)
 	_act("fullscreen", [_k(KEY_F11)], 0.5)
+	_act("perf", [_k(KEY_F3)], 0.5)
 	_act("confirm", [_k(KEY_ENTER), _jb(JOY_BUTTON_A)], 0.5)
 	_act("pause", [_k(KEY_ESCAPE), _k(KEY_P), _jb(JOY_BUTTON_START)], 0.5)
 	_act("back", [_k(KEY_Q), _jb(JOY_BUTTON_B)], 0.5)
@@ -366,6 +370,10 @@ func _process(delta: float) -> void:
 		elif st > 1.8:
 			set_state(S.PLAY)
 	wipe = maxf(0.0, wipe - delta * 3.5)
+	perf_log_t += delta
+	if perf_log_t >= 10.0 and DisplayServer.get_name() != "headless":
+		perf_log_t = 0.0
+		_perf_log(perf_line())
 	if state == S.PLAY:
 		_update_assist()
 		_update_slabs(delta * ts)
@@ -491,7 +499,8 @@ func _handle_menu_input() -> void:
 			pop(player.position + Vector2(0, -30), "AIM ASSIST " + ("ON" if aim_assist else "OFF"), Art.CYAN)
 	if Input.is_action_just_pressed("music"):
 		Sfx.toggle_music()
-	if Input.is_action_just_pressed("fullscreen"):
+	if Input.is_action_just_pressed("perf"):
+		show_perf = not show_perf
 		set_fullscreen(not is_fullscreen())
 
 
@@ -2513,3 +2522,41 @@ func _stack_kill(e: Enemy, finisher: bool) -> void:
 		combo_t = maxf(combo_t, COMBO_WINDOW)
 	if has_mod("volatile") and finisher:
 		_volatile.call_deferred(e.position)
+
+
+
+# ---------------------------------------------------------------- frame pacing
+
+## Never run uncapped. Vsync is asked for, but some drivers ignore it
+## (notably OpenGL on laptops with two GPUs), and then the game would draw
+## thousands of frames a second for nothing. That cooks the laptop and floods
+## the driver with buffer churn until the whole machine stalls.
+func _cap_frame_rate() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	var hz := DisplayServer.screen_get_refresh_rate()
+	Engine.max_fps = clampi(int(round(hz)), 60, 165) if hz > 0.0 else 60
+	_perf_log("start: adapter=%s / %s, api=%s, refresh=%.0f Hz, cap=%d fps" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_vendor(), RenderingServer.get_video_adapter_api_version(), hz, Engine.max_fps], true)
+
+
+## A small log in the user folder (perf.log) so a player can send it in.
+func _perf_log(line: String, fresh := false) -> void:
+	var f := FileAccess.open("user://perf.log", FileAccess.WRITE if fresh else FileAccess.READ_WRITE)
+	if f == null:
+		return
+	f.seek_end()
+	f.store_line("[%7.1fs] %s" % [Time.get_ticks_msec() / 1000.0, line])
+
+
+func perf_line() -> String:
+	var P := Performance
+	return "%d fps  %.1f ms  mem %.0f MB  vram %.0f MB  draws %d  objects %d" % [
+		Engine.get_frames_per_second(), P.get_monitor(P.TIME_PROCESS) * 1000.0,
+		P.get_monitor(P.MEMORY_STATIC) / 1048576.0, P.get_monitor(P.RENDER_VIDEO_MEM_USED) / 1048576.0,
+		P.get_monitor(P.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), P.get_monitor(P.OBJECT_COUNT)]
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_perf_log("closed: " + perf_line())

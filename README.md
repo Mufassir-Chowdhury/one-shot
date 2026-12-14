@@ -271,6 +271,12 @@ Guards close enough to see your muzzle flash know exactly where you are. Dogs he
 
 On by default. If an enemy you can see is within a few degrees of your aim, the crosshair turns pale, a bracket locks onto them, and the shot is pulled onto them. The cone is about 6° with a mouse and 15° on a gamepad, plus the target's own size.
 
+## Performance readout
+
+Press **F3** in game for the frame rate, frame time, memory, video memory, draw calls and the GPU the game is running on. The game also writes `perf.log` to its user folder (see the release notes for where that is): which GPU and graphics API it started on, the frame cap, and a line every 10 seconds. If the game runs badly, that file says why.
+
+The frame rate is capped at your monitor's refresh rate (60 to 165 fps, or 60 if it can't be read), even if the graphics driver ignores vsync.
+
 ## Project layout
 
 ```

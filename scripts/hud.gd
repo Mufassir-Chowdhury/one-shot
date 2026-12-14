@@ -73,6 +73,13 @@ func _draw() -> void:
 				_stack_pause(g, t)
 			else:
 				_pause(g)
+	if g.show_perf:
+		var pl := g.perf_line()
+		var adapter := RenderingServer.get_video_adapter_name()
+		var bw := maxf(Art.FONT.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x, Art.FONT.get_string_size(adapter, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 90.0) + 16.0
+		draw_rect(Rect2(Game.W - 6 - bw, 30, bw, 36), Color(0, 0, 0, 0.75))
+		_txt(pl, Vector2(0, 45), 11, Color("#9dff9d"), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 14)
+		_txt("%s  ·  cap %d fps" % [adapter, Engine.max_fps], Vector2(0, 60), 11, Color(1, 1, 1, 0.7), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 14)
 	if g.wipe > 0.0:
 		draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0, 0, 0, g.wipe * g.wipe))
 	if g.toast_t > 0.0:
