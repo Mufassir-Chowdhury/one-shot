@@ -37,8 +37,18 @@ var fall_k := 0.0        # 0..1 toppling over along fall_g
 var fall_g := Vector2.RIGHT
 
 
+static var _styles := {}
+
+
+## The wardrobe with its colours parsed once.
 static func style(kind: String) -> Dictionary:
-	return STYLE.get(kind, STYLE["g"])
+	if not _styles.has(kind):
+		var src: Dictionary = STYLE.get(kind, STYLE["g"])
+		var d := {}
+		for k in src:
+			d[k] = Color(src[k]) if src[k] is String else src[k]
+		_styles[kind] = d
+	return _styles[kind]
 
 
 # ---------------------------------------------------------------- projection
@@ -86,28 +96,39 @@ func _push(d: float, cmds: Array) -> void:
 	items.append({"d": d, "c": cmds})
 
 
+static var _half := PackedVector2Array()
+static var _circ := {}
+
+
+## Unit circle with n points, built once.
+static func _unit(n: int) -> PackedVector2Array:
+	var u: PackedVector2Array = _circ.get(n, PackedVector2Array())
+	if u.is_empty():
+		for i in n:
+			var t := TAU * i / n
+			u.append(Vector2(cos(t), sin(t)))
+		_circ[n] = u
+	return u
+
+
 static func capsule_pts(A: Vector2, B: Vector2, r0: float, r1: float) -> PackedVector2Array:
+	if _half.is_empty():
+		for i in 7:
+			var t := -PI / 2.0 + PI * i / 6.0
+			_half.append(Vector2(cos(t), sin(t)))
 	var u := B - A
 	if u.length() < 0.01:
 		u = Vector2(0, 0.01)
 	u = u.normalized()
 	var n := u.orthogonal()
-	var pts := PackedVector2Array()
-	for i in 7:
-		var t := -PI / 2.0 + PI * i / 6.0
-		pts.append(B + (u * cos(t) + n * sin(t)) * r1)
-	for i in 7:
-		var t := PI / 2.0 + PI * i / 6.0
-		pts.append(A + (u * cos(t) + n * sin(t)) * r0)
+	# two half circles, placed by native transforms instead of trig per point
+	var pts := Transform2D(u * r1, n * r1, B) * _half
+	pts.append_array(Transform2D(-u * r0, -n * r0, A) * _half)
 	return pts
 
 
 static func ellipse_pts(C: Vector2, rx: float, ry: float, n := 16) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	for i in n:
-		var t := TAU * i / n
-		pts.append(C + Vector2(cos(t) * rx, sin(t) * ry))
-	return pts
+	return Transform2D(Vector2(rx, 0), Vector2(0, ry), C) * _unit(n)
 
 
 ## A tapered limb segment: outline, fill, a shadow band on the side away
@@ -123,8 +144,8 @@ func limb_cmds(a: Vector3, b: Vector3, r0: float, r1: float, col: Color) -> Arra
 		n = -n
 	var cmds: Array = []
 	if outline:
-		cmds.append(["poly", capsule_pts(A, B, r0 + 0.8 * sc, r1 + 0.8 * sc), c(INK)])
-	cmds.append(["poly", capsule_pts(A, B, r0, r1), c(col)])
+		cmds.append(["cpoly", capsule_pts(A, B, r0 + 0.8 * sc, r1 + 0.8 * sc), c(INK)])
+	cmds.append(["cpoly", capsule_pts(A, B, r0, r1), c(col)])
 	cmds.append(["line", A - n * r0 * 0.5, B - n * r1 * 0.5, c(Color(col.darkened(0.38), 0.75)), (r0 + r1) * 0.5])
 	cmds.append(["line", A + n * r0 * 0.45, B + n * r1 * 0.45, c(Color(col.lightened(0.28), 0.5)), (r0 + r1) * 0.2])
 	return cmds
@@ -142,11 +163,11 @@ func ball_cmds(at: Vector3, rx: float, ry: float, col: Color, shine := 0.35) -> 
 	ry *= sc
 	var cmds: Array = []
 	if outline:
-		cmds.append(["poly", ellipse_pts(C, rx + 0.8 * sc, ry + 0.8 * sc), c(INK)])
-	cmds.append(["poly", ellipse_pts(C, rx, ry), c(col.darkened(0.34))])
-	cmds.append(["poly", ellipse_pts(C + LIGHT * Vector2(rx, ry) * 0.2, rx * 0.84, ry * 0.84), c(col)])
+		cmds.append(["cpoly", ellipse_pts(C, rx + 0.8 * sc, ry + 0.8 * sc), c(INK)])
+	cmds.append(["cpoly", ellipse_pts(C, rx, ry), c(col.darkened(0.34))])
+	cmds.append(["cpoly", ellipse_pts(C + LIGHT * Vector2(rx, ry) * 0.2, rx * 0.84, ry * 0.84), c(col)])
 	if shine > 0.0:
-		cmds.append(["poly", ellipse_pts(C + LIGHT * Vector2(rx, ry) * 0.48, rx * 0.3, ry * 0.24, 10), c(Color(col.lightened(0.45), shine))])
+		cmds.append(["cpoly", ellipse_pts(C + LIGHT * Vector2(rx, ry) * 0.48, rx * 0.3, ry * 0.24, 10), c(Color(col.lightened(0.45), shine))])
 	return cmds
 
 
@@ -172,7 +193,7 @@ func block_cmds(cb: Vector3, ct: Vector3, fb: Vector2, sb: Vector2, ft: Vector2,
 	var cmds: Array = []
 	if outline:
 		cmds.append(["outline", hull, c(INK), 1.7 * sc])
-	cmds.append(["poly", hull, c(col.darkened(0.42))])
+	cmds.append(["cpoly", hull, c(col.darkened(0.42))])
 	# faces: front, left, back, right with their outward ground normals
 	var normals := [fb, -sb, -fb, sb]
 	var faces: Array = []
@@ -201,28 +222,33 @@ func face_pt(cb: Vector3, ct: Vector3, fb: Vector2, sb: Vector2, ft: Vector2, st
 
 func flush() -> void:
 	items.sort_custom(func(x, y): return x["d"] < y["d"])
+	var tb := Tris.new()
 	for it in items:
 		for cm in it["c"]:
 			match cm[0]:
 				"poly":
-					var pts: PackedVector2Array = cm[1]
-					if pts.size() < 3:
-						continue
-					# faces seen edge-on can fold into a bow-tie; draw their hull
-					if pts.size() <= 8 and Geometry2D.triangulate_polygon(pts).is_empty():
-						pts = Geometry2D.convex_hull(pts)
-						if pts.size() < 4:
-							continue
-						pts.remove_at(pts.size() - 1)
-					ci.draw_colored_polygon(pts, cm[2])
+					tb.draw_colored_polygon(cm[1], cm[2])
+				"cpoly":
+					tb.fan(cm[1], cm[2])
 				"outline":
-					if cm[1].size() >= 2:
-						ci.draw_polyline(cm[1], cm[2], cm[3], true)
+					# ink rim: the hull pushed out by the stroke width
+					var h: PackedVector2Array = cm[1]
+					if h.size() >= 3:
+						var cen := Vector2.ZERO
+						for v in h:
+							cen += v
+						cen /= h.size()
+						var grown := PackedVector2Array()
+						grown.resize(h.size())
+						for i in h.size():
+							grown[i] = h[i] + (h[i] - cen).normalized() * cm[3] * 0.6
+						tb.draw_colored_polygon(grown, cm[2])
 				"line":
-					ci.draw_line(cm[1], cm[2], cm[3], cm[4], true)
+					tb.draw_line(cm[1], cm[2], cm[3], cm[4])
 				"circle":
-					ci.draw_circle(cm[1], cm[2], cm[3])
+					tb.draw_circle(cm[1], cm[2], cm[3])
 	items.clear()
+	tb.commit(ci)
 
 
 # ---------------------------------------------------------------- IK
@@ -480,8 +506,8 @@ func _torso_details(cmds: Array, kind: String, tb: Vector3, ct: Vector3, fb: Vec
 			var lo: Vector2 = face_pt(tb + G(Vector2.ZERO, -4.5), ct, fb, sb, ft, stt, w0, d0, w1, d1, 0.0, 0.0)
 			var ap := PackedVector2Array([fpt.call(-0.55, 0.95), fpt.call(0.55, 0.95), fpt.call(0.85, 0.45), fpt.call(0.85, 0.0), lo + (fpt.call(0.85, 0.0) - fpt.call(0.0, 0.0)), lo + (fpt.call(-0.85, 0.0) - fpt.call(0.0, 0.0)), fpt.call(-0.85, 0.0), fpt.call(-0.85, 0.45)])
 			cmds.append(["poly", ap, c(Color("#cfc6b3"))])
-			cmds.append(["poly", ellipse_pts(fpt.call(0.25, 0.35), 2.6 * sc, 2.0 * sc, 10), c(Color("#6e1712", 0.85))])
-			cmds.append(["poly", ellipse_pts(fpt.call(-0.3, 0.1), 1.6 * sc, 1.3 * sc, 10), c(Color("#7a1d16", 0.7))])
+			cmds.append(["cpoly", ellipse_pts(fpt.call(0.25, 0.35), 2.6 * sc, 2.0 * sc, 10), c(Color("#6e1712", 0.85))])
+			cmds.append(["cpoly", ellipse_pts(fpt.call(-0.3, 0.1), 1.6 * sc, 1.3 * sc, 10), c(Color("#7a1d16", 0.7))])
 		"B":
 			# white suit: dark shirt in a deep V, gold pocket square
 			cmds.append(["poly", PackedVector2Array([fpt.call(-0.42, 1.0), fpt.call(0.42, 1.0), fpt.call(0.0, 0.45)]), c(shirt)])
@@ -619,7 +645,7 @@ func _head(kind: String, head: Vector3, skin: Color, hair: Color, accent: Color,
 			_push(dh - 0.01, ball_cmds(ear, 0.95, 1.2, skin, 0.0))
 	cmds.append_array(ball_cmds(head, rx, ry, skin, 0.25))
 	# jaw shadow under the skull
-	cmds.append(["poly", ellipse_pts(P(head + G(Vector2.ZERO, -2.6)) + Vector2(0, 0.5 * sc), rx * 0.7 * sc, 0.9 * sc, 10), c(Color(skin.darkened(0.4), 0.45))])
+	cmds.append(["cpoly", ellipse_pts(P(head + G(Vector2.ZERO, -2.6)) + Vector2(0, 0.5 * sc), rx * 0.7 * sc, 0.9 * sc, 10), c(Color(skin.darkened(0.4), 0.45))])
 	var face_vis := f.y > -0.3
 	var eyes: Array = []
 	for k in [-1.0, 1.0]:
@@ -635,7 +661,7 @@ func _head(kind: String, head: Vector3, skin: Color, hair: Color, accent: Color,
 			cmds.append_array(ball_cmds(head + L(-2.4, 0.0, 0.6), rx - 0.6, ry - 1.2, hair, 0.0))
 			if face_vis:
 				for e in eyes:
-					cmds.append(["poly", ellipse_pts(e, 1.25 * sc, 0.8 * sc, 8), c(Color("#060607"))])
+					cmds.append(["cpoly", ellipse_pts(e, 1.25 * sc, 0.8 * sc, 8), c(Color("#060607"))])
 				if eyes.size() == 2:
 					cmds.append(["line", eyes[0], eyes[1], c(Color("#060607")), 0.7 * sc])
 				for e in eyes:
@@ -643,7 +669,7 @@ func _head(kind: String, head: Vector3, skin: Color, hair: Color, accent: Color,
 		"g":
 			cmds.append_array(_face(eyes, nose, mouth, skin, hair, face_vis))
 			cmds.append_array(ball_cmds(head + L(-0.3, 0.0, 2.0), rx + 0.5, ry - 1.2, accent, 0.15))
-			cmds.append(["poly", ellipse_pts(P(head + G(Vector2.ZERO, 0.9)), (rx + 0.6) * sc, 1.1 * sc, 14), c(accent.lightened(0.12))])
+			cmds.append(["cpoly", ellipse_pts(P(head + G(Vector2.ZERO, 0.9)), (rx + 0.6) * sc, 1.1 * sc, 14), c(accent.lightened(0.12))])
 		"s":
 			cmds.append_array(_face(eyes, nose, mouth, skin, hair, face_vis))
 			cmds.append_array(ball_cmds(head + L(-0.2, 0.0, 1.7), rx + 0.9, ry - 0.6, Color("#2c3a2c"), 0.3))
@@ -660,11 +686,11 @@ func _head(kind: String, head: Vector3, skin: Color, hair: Color, accent: Color,
 				cmds.append(["line", v0, v1, c(Color(1, 1, 1, 0.5)), 0.6 * sc])
 		"a":
 			cmds.append_array(_face(eyes, nose, mouth, skin, hair, face_vis))
-			cmds.append(["poly", ellipse_pts(P(head + G(Vector2.ZERO, 1.5)), (rx + 1.9) * sc, 1.6 * sc, 16), c(Color("#c79b10"))])
+			cmds.append(["cpoly", ellipse_pts(P(head + G(Vector2.ZERO, 1.5)), (rx + 1.9) * sc, 1.6 * sc, 16), c(Color("#c79b10"))])
 			cmds.append_array(ball_cmds(head + G(Vector2.ZERO, 2.4), rx + 0.4, ry - 1.4, Color("#f0c419"), 0.55))
 		"b":
 			# bald, stubbled, gas mask with lenses
-			cmds.append(["poly", ellipse_pts(P(head + G(Vector2.ZERO, 1.6)), rx * 0.8 * sc, ry * 0.5 * sc, 12), c(Color(skin.darkened(0.15), 0.5))])
+			cmds.append(["cpoly", ellipse_pts(P(head + G(Vector2.ZERO, 1.6)), rx * 0.8 * sc, ry * 0.5 * sc, 12), c(Color(skin.darkened(0.15), 0.5))])
 			if face_vis:
 				var mk := head + G(f * 3.0, -0.8)
 				cmds.append_array(ball_cmds(mk, 3.0, 2.6, Color("#26262b"), 0.3))

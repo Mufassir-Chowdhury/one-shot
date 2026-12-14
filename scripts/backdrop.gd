@@ -8,6 +8,7 @@ var th: Dictionary = {}
 
 func _ready() -> void:
 	z_index = -30
+	light_mask = 0     # outside the room: lamps needn't be shaded here
 
 
 func setup(theme: Dictionary) -> void:

@@ -42,7 +42,7 @@ static func trim_of(kind: String) -> Color:
 	return Color(LOOK[kind][1])
 
 
-static func ellipse(ci: CanvasItem, c: Vector2, rx: float, ry: float, col: Color) -> void:
+static func ellipse(ci, c: Vector2, rx: float, ry: float, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for i in 18:
 		var t := TAU * i / 18.0

@@ -545,7 +545,7 @@ func load_level(i: int) -> void:
 	world.add_child(backdrop)
 	backdrop.setup(theme)
 	var cm := CanvasModulate.new()
-	cm.color = Color(theme["ambient"])
+	cm.color = Color(theme["ambient"]).lightened(0.16)
 	world.add_child(cm)
 	floor_layer = Node2D.new()
 	floor_layer.transform = iso_t
@@ -955,29 +955,47 @@ func add_light(p: Vector2, col: Color, radius: float, energy: float, shadows := 
 	return l
 
 
-## Authored lamps ('L' tiles), or ceiling lights spread over the open floor.
+## Authored lamps ('L' tiles) are the key lights; ceiling lights spread over
+## the open floor fill the rest so no corner of a room goes black. Only every
+## other lamp casts shadows: shadowed lights are the costliest thing on the GPU.
 func _place_lights(cells: Array, start: Vector2) -> void:
 	var lc: Array = theme["light"]
-	var spots: Array = []
+	var keys: Array = []
 	for c in cells:
-		spots.append(Vector2(c.x * T + T / 2.0, c.y * T + T / 2.0))
-	if spots.is_empty():
-		for gy in range(2, ROWS - 1, 5):
-			for gx in range(3, COLS - 1, 6):
-				var best := Vector2.INF
-				for dy in range(-1, 2):
-					for dx in range(-1, 2):
-						var cx := gx + dx
-						var cy := gy + dy
-						if cx > 0 and cy > 0 and cx < COLS - 1 and cy < ROWS - 1 and grid[cy][cx] == 0:
-							best = Vector2(cx * T + T / 2.0, cy * T + T / 2.0)
-				if best != Vector2.INF:
-					spots.append(best)
-	for i in spots.size():
-		var col := Color(lc[i % lc.size()])
-		var l := add_light(spots[i], col, rng.randf_range(170.0, 210.0), 1.05)
-		lamps.append([l, l.energy, rng.randf() < 0.15])
-	player_light = add_light(start, Color("#fff2e0"), 90.0, 0.35, false)
+		keys.append(Vector2(c.x * T + T / 2.0, c.y * T + T / 2.0))
+	var grid_spots: Array = []
+	for gy in range(2, ROWS - 1, 5):
+		for gx in range(3, COLS - 1, 6):
+			var best := Vector2.INF
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var cx := gx + dx
+					var cy := gy + dy
+					if cx > 0 and cy > 0 and cx < COLS - 1 and cy < ROWS - 1 and grid[cy][cx] == 0:
+						best = Vector2(cx * T + T / 2.0, cy * T + T / 2.0)
+			if best != Vector2.INF:
+				grid_spots.append(best)
+	var i := 0
+	if keys.is_empty():
+		for p in grid_spots:
+			var l := add_light(p, Color(lc[i % lc.size()]), rng.randf_range(185.0, 220.0), 1.1, i % 2 == 0)
+			lamps.append([l, l.energy, rng.randf() < 0.15])
+			i += 1
+	else:
+		for p in keys:
+			var l := add_light(p, Color(lc[i % lc.size()]), rng.randf_range(190.0, 220.0), 1.15, true)
+			lamps.append([l, l.energy, rng.randf() < 0.15])
+			i += 1
+		for p in grid_spots:
+			var near := false
+			for k in keys:
+				if p.distance_to(k) < 150.0:
+					near = true
+			if not near:
+				var l := add_light(p, Color(lc[i % lc.size()]).lerp(Color.WHITE, 0.2), 200.0, 0.7, false)
+				lamps.append([l, l.energy, false])
+				i += 1
+	player_light = add_light(start, Color("#fff2e0"), 130.0, 0.42, false)
 
 
 func _update_lights(delta: float) -> void:

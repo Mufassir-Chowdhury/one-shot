@@ -36,7 +36,7 @@ void fragment() {
 	col *= tint;
 	col = mix(col, col.gbr, hue_kick);
 	float vig = smoothstep(1.0, 0.32, length(d * vec2(1.0, 1.2)));
-	col *= mix(0.42, 1.0, vig);
+	col *= mix(0.6, 1.0, vig);
 	col += (hash(FRAGCOORD.xy + fract(TIME) * 97.0) - 0.5) * grain;
 	COLOR = vec4(col, 1.0);
 }
