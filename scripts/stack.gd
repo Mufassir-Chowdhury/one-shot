@@ -192,16 +192,25 @@ static func _depths(rooms: Dictionary, start: Vector2i) -> Dictionary:
 	return depth
 
 
-## Hangs a new dead-end room of `type` off an ordinary room. Far ones go deep.
-static func _attach(rooms: Dictionary, depth: Dictionary, type: String, rng: RandomNumberGenerator, far: bool, start: Vector2i, gate := "") -> Dictionary:
-	var cands: Array = []
+## Every free grid cell next to a room whose type passes `ok`: [room, side, depth].
+static func _free_sides(rooms: Dictionary, depth: Dictionary, rng: RandomNumberGenerator, ok: Callable) -> Array:
+	var out: Array = []
 	for c in rooms:
-		if rooms[c]["type"] != "fight" and not (rooms[c]["type"] == "start" and not far):
+		if not ok.call(rooms[c]["type"]):
 			continue
 		for d in 4:
 			var o: Vector2i = c + DIRS[d]
 			if _in(o) and not rooms.has(o):
-				cands.append([c, d, int(depth.get(c, 0)) + rng.randf()])
+				out.append([c, d, int(depth.get(c, 0)) + rng.randf()])
+	return out
+
+
+## Hangs a new dead-end room of `type` off an ordinary room. Far ones go deep.
+static func _attach(rooms: Dictionary, depth: Dictionary, type: String, rng: RandomNumberGenerator, far: bool, start: Vector2i, gate := "") -> Dictionary:
+	var cands := _free_sides(rooms, depth, rng, func(t): return t == "fight" or (t == "start" and not far))
+	if cands.is_empty():
+		# crowded floor: hang it off any room but the lift lobby, which stays a dead end
+		cands = _free_sides(rooms, depth, rng, func(t): return t != "elite" and t != "boss")
 	if cands.is_empty():
 		return {}
 	var pick: Array

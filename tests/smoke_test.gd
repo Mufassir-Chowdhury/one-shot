@@ -734,6 +734,7 @@ func _melee2_flow() -> void:
 
 
 var saved_meta := {}
+var STACK_SEED := 4242   # fixed so the generated floors are the same on every run
 var stack_d := 0
 var probe := Vector2i.ZERO
 
@@ -755,10 +756,17 @@ func _gate_room(kind: String) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func _enter(c: Vector2i) -> void:
+## Enters a room for a check. Guards are taken out unless the check needs
+## them, so a guard can't reach the player mid-check and spend the armour.
+func _enter(c: Vector2i, keep_guards := false) -> void:
 	game._enter_room(c, -1)
 	game.set_state(Game.S.PLAY)
 	game.st = 1.0
+	if not keep_guards:
+		for e in game.enemies:
+			if is_instance_valid(e) and not e.echo:
+				e.queue_free()
+		game.enemies = game.enemies.filter(func(e): return is_instance_valid(e) and e.echo)
 
 
 func _stack_flow() -> void:
@@ -773,6 +781,7 @@ func _stack_flow() -> void:
 		_expect(game.buy_upgrade(0) and int(game.meta["marks"]) == 18, "marks buy a safehouse upgrade")
 		_expect(game.buy_upgrade(1) and int(game.meta["marks"]) == 13, "old vest bought")
 		_expect(not game.buy_upgrade(1), "a maxed upgrade can't be bought again")
+		seed(STACK_SEED)
 		game.begin_stack()
 		var rooms: Dictionary = game.run["map"]["rooms"]
 		_expect(game.state == Game.S.INTRO and game.stack, "descending opens floor one")
@@ -838,6 +847,8 @@ func _stack_flow() -> void:
 		game.meta["relics"].erase("phase")
 		# armour, then death, then the Echo
 		game.run["brass"] = 37
+		game.run["armor"] = 1        # the clinic may have handed out Kevlar Weave
+		game.run["deadman"] = false
 		game.player.inv = 0.0
 		game.player_die()
 		_expect(game.player.alive and int(game.run["armor"]) == 0, "an armour plate soaks a killing blow")
@@ -847,6 +858,7 @@ func _stack_flow() -> void:
 		_expect(int(game.meta["marks"]) >= 13, "the run pays marks")
 	elif k == 140:
 		game.open_safehouse()
+		seed(STACK_SEED + 1)
 		game.begin_stack()
 		_expect(game.run["echo_room"].x >= 0, "the Echo waits in a room of the floor you fell on")
 		_enter(game.run["echo_room"])
