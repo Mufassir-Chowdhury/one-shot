@@ -12,6 +12,9 @@ extends Node
 ##       room earns blitz and unseen bonuses and the chain carries over
 ##   2. a gunner who sees the player hunts and kills them
 ##   3. every room loads and the run reaches the results screen
+##   4. the Stack: safehouse upgrades, a generated floor, walking between
+##      rooms, seals, the Fence and the clinic, locked gates, armour, the
+##      Echo keeping your brass, the lift up, and the penthouse win
 
 var game: Game
 var f := 0          # physics frames
@@ -28,6 +31,7 @@ func _ready() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	game = scene.instantiate()
 	add_child(game)
+	game.set_mode(0)
 
 
 func _states() -> Array:
@@ -128,6 +132,8 @@ func _physics_process(_delta: float) -> void:
 				step = 3
 		3:
 			_force_rooms()
+		40:
+			_stack_flow()
 	if f > 20000:
 		failures.append("timed out")
 		_finish()
@@ -584,7 +590,8 @@ func _pad_flow() -> void:
 func _force_rooms() -> void:
 	if game.state == Game.S.END:
 		print("RUN COMPLETE grade=", game.end_info["grade"], " score=", game.end_info["score"])
-		_finish()
+		mark = f
+		step = 40
 		return
 	if game.state != Game.S.PLAY:
 		if game.state == Game.S.DEAD:
@@ -724,3 +731,186 @@ func _melee2_flow() -> void:
 		print("melee v2: parries=", game.parries)
 		mark = f
 		step = 31
+
+
+var saved_meta := {}
+var stack_d := 0
+var probe := Vector2i.ZERO
+
+
+func _room_of(type: String) -> Vector2i:
+	var rooms: Dictionary = game.run["map"]["rooms"]
+	for c in rooms:
+		if rooms[c]["type"] == type:
+			return c
+	return Vector2i(-1, -1)
+
+
+func _gate_room(kind: String) -> Vector2i:
+	var rooms: Dictionary = game.run["map"]["rooms"]
+	for c in rooms:
+		for d in rooms[c]["gates"]:
+			if rooms[c]["gates"][d] == kind:
+				return c
+	return Vector2i(-1, -1)
+
+
+func _enter(c: Vector2i) -> void:
+	game._enter_room(c, -1)
+	game.set_state(Game.S.PLAY)
+	game.st = 1.0
+
+
+func _stack_flow() -> void:
+	var k := f - mark
+	var pl: Player = game.player
+	if k == 1:
+		saved_meta = game.meta.duplicate(true)
+		game.meta = {"marks": 20, "relics": {}, "ups": {}, "echo": {}, "runs": 0, "wins": 0, "best_floor": 0}
+		game.set_mode(2)
+		game.start_run()
+		_expect(game.state == Game.S.SAFE, "the Stack opens on the safehouse")
+		_expect(game.buy_upgrade(0) and int(game.meta["marks"]) == 18, "marks buy a safehouse upgrade")
+		_expect(game.buy_upgrade(1) and int(game.meta["marks"]) == 13, "old vest bought")
+		_expect(not game.buy_upgrade(1), "a maxed upgrade can't be bought again")
+		game.begin_stack()
+		var rooms: Dictionary = game.run["map"]["rooms"]
+		_expect(game.state == Game.S.INTRO and game.stack, "descending opens floor one")
+		_expect(int(game.run["brass"]) == 15 and int(game.run["armor"]) == 1, "stash and vest apply")
+		_expect(rooms.size() >= 10 and _room_of("elite").x >= 0 and _room_of("key").x >= 0 and _room_of("shop").x >= 0, "floor has a lift, a keycard room and a fence")
+		_expect(Stack._depths(rooms, game.run["map"]["start"]).size() == rooms.size(), "every room on the floor is connected")
+		game.set_state(Game.S.PLAY)
+		game.st = 1.0
+		_expect(game.cleared and game.seals.is_empty(), "the stairwell starts clear")
+		var room := game.cur_room()
+		stack_d = room["links"].find(true)
+		pl = game.player
+		probe = room["c"] + Stack.DIRS[stack_d]
+		pl.position = [Vector2(448, 12), Vector2(Game.W - 12, 256), Vector2(448, Game.H - 12), Vector2(12, 256)][stack_d]
+	elif k == 6:
+		_expect(game.run["cur"] == probe and game.cur_room()["visited"], "walking out of an opening loads the next room")
+		var near := Stack.entry_point((stack_d + 2) % 4)
+		_expect(pl.position.distance_to(near) < 40.0, "you come in by the opposite side")
+		if not game.enemies.is_empty():
+			_expect(not game.seals.is_empty(), "a room with guards seals its ways out")
+		var b0 := int(game.run["brass"])
+		for e in game.enemies.duplicate():
+			game.kill(e, 0.0)
+		_expect(int(game.run["brass"]) > b0 or b0 == int(game.run["brass"]) and game.enemies.is_empty(), "kills pay brass")
+	elif k == 10:
+		_expect(game.cleared and game.seals.is_empty() and game.cur_room()["cleared"], "clearing a room drops the seals")
+		# the Fence
+		_enter(_room_of("shop"))
+		game.run["brass"] = 300
+		_expect(game.pedestals.size() == 3, "the Fence lays out three pieces of chrome")
+		pl = game.player
+		pl.position = game.pedestals[0]["p"]
+	elif k == 70:
+		_expect(game.run["mods"].size() == 1 and int(game.run["brass"]) < 300, "standing on a pedestal buys it")
+		_enter(_room_of("clinic"))
+		pl = game.player
+		pl.position = game.pedestals[1]["p"]
+	elif k == 130:
+		_expect(game.run["mods"].size() == 2 and game.pedestals.is_empty(), "the clinic gives one mod and the rest go")
+		# the keycard door to the lift
+		_enter(_gate_room("key"))
+		var cell := Vector2i(-1, -1)
+		for c in game.doors:
+			if game.doors[c]["lock"] == "key":
+				cell = c
+		_expect(cell.x >= 0, "the lift's door is a keycard door")
+		game.kick_door(cell, Vector2.UP)
+		_expect(game.doors.has(cell), "a keycard door ignores a kick")
+		game.run["key"] = true
+		game.gate_msg_t = 0.0
+		game.kick_door(cell, Vector2.UP)
+		_expect(not game.doors.has(cell) and not game.cur_room()["open"].is_empty(), "the keycard opens it, and it stays open")
+		# laser grid
+		_enter(_gate_room("laser"))
+		_expect(not game.lasers.is_empty(), "a laser grid guards a cache")
+	elif k == 132:
+		pl = game.player
+		_expect(pl.collision_mask & 8 != 0, "without the relic the grid stops you")
+		game.meta["relics"]["phase"] = true
+		pl.dash_t = 0.1
+	elif k == 133:
+		_expect(game.player.collision_mask & 8 == 0, "with PHASE DASH a dash goes through the grid")
+		game.meta["relics"].erase("phase")
+		# armour, then death, then the Echo
+		game.run["brass"] = 37
+		game.player.inv = 0.0
+		game.player_die()
+		_expect(game.player.alive and int(game.run["armor"]) == 0, "an armour plate soaks a killing blow")
+		game.player.inv = 0.0
+		game.player_die()
+		_expect(game.state == Game.S.DEAD and int(game.meta["echo"].get("brass", 0)) == 37, "dying leaves your brass with an Echo")
+		_expect(int(game.meta["marks"]) >= 13, "the run pays marks")
+	elif k == 140:
+		game.open_safehouse()
+		game.begin_stack()
+		_expect(game.run["echo_room"].x >= 0, "the Echo waits in a room of the floor you fell on")
+		_enter(game.run["echo_room"])
+		var echo: Enemy = null
+		for e in game.enemies:
+			if e.echo:
+				echo = e
+		_expect(echo != null, "the Echo is there")
+		var b0 := int(game.run["brass"])
+		if echo:
+			game.kill(echo, 0.0)
+		_expect(int(game.run["brass"]) >= b0 + 37 and game.meta["echo"].is_empty(), "killing the Echo gives the brass back")
+		# the lift
+		_enter(_room_of("elite"))
+		for e in game.enemies.duplicate():
+			game.kill(e, 0.0)
+	elif k == 146:
+		_expect(game.exit_pos.x >= 0.0 and game.cleared, "the lift opens once the lobby is clear")
+		game.player.position = game.exit_pos
+	elif k == 152:
+		_expect(int(game.run["floor"]) == 1 and game.state == Game.S.INTRO, "the lift goes up a floor")
+		game.set_state(Game.S.PLAY)
+		_enter(_gate_room("steel"))
+		var cell := Vector2i(-1, -1)
+		for c in game.doors:
+			if game.doors[c]["lock"] == "steel":
+				cell = c
+		_expect(cell.x >= 0, "floor two has a steel shutter")
+		game.kick_door(cell, Vector2.UP, true)
+		_expect(game.doors.has(cell), "a heavy can't break steel without the relic")
+		game.meta["relics"]["breach"] = true
+		game.gate_msg_t = 0.0
+		game.kick_door(cell, Vector2.UP, false)
+		_expect(game.doors.has(cell), "a plain kick still can't")
+		game.kick_door(cell, Vector2.UP, true)
+		_expect(not game.doors.has(cell), "BREACHER heavy tears the shutter open")
+		# the penthouse
+		game._enter_floor(3)
+		game.set_state(Game.S.PLAY)
+		_expect(game.cur_room()["type"] == "boss" and game.enemies.any(func(e): return e.kind == "B"), "the top floor is the penthouse")
+		for e in game.enemies.duplicate():
+			if not is_instance_valid(e):
+				continue
+			if e.kind == "B":
+				while is_instance_valid(e) and e.hp > 0:
+					var b := Bullet.new()
+					b.game = game
+					game.ents.add_child(b)
+					game.boss_hit(e, Vector2.RIGHT, b)
+					b.queue_free()
+		for e in game.enemies.duplicate():
+			if is_instance_valid(e):
+				game.kill(e, 0.0)
+		game.bullet = null
+		game.player.has = true
+	elif k == 160:
+		for e in game.enemies.duplicate():
+			if is_instance_valid(e):
+				game.kill(e, 0.0)
+	elif k == 170:
+		game.player.position = game.exit_pos
+	elif k == 178:
+		_expect(game.state == Game.S.END and game.end_info.get("won", false), "clearing the penthouse wins the run")
+		print("stack: marks=", game.meta["marks"], " runs=", game.meta["runs"], " wins=", game.meta["wins"])
+		game.meta = saved_meta
+		game.set_mode(0)
+		_finish()

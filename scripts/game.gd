@@ -16,7 +16,7 @@ const ISO_X := Vector2(0.94, 0.0)
 const ISO_Y := Vector2(0.0, 0.74)
 const ISO_ORIGIN := Vector2(27, 72)
 
-enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE }
+enum S { TITLE, INTRO, PLAY, DEAD, END, PAUSE, SAFE }
 
 ## Combo tiers: reaching `at` kills in a chain unlocks the perk for as long
 ## as the chain stays alive.
@@ -36,6 +36,8 @@ const MODES := [
 		"mult": 1.0, "detect": 1.0, "hear": 1.0},
 	{"name": "GHOST", "line1": "Guards are slower to notice and hear less.", "line2": "Half points. Unseen bonus stays full.", "col": "#8fb3c9",
 		"mult": 0.5, "detect": 0.55, "hear": 0.7},
+	{"name": "THE STACK", "line1": "Roguelite climb. Floors rebuild every run.", "line2": "Relics stay yours. Your Echo keeps the brass.", "col": "#c86bff",
+		"mult": 1.0, "detect": 1.0, "hear": 1.0, "stack": true},
 ]
 const BLITZ_FRACTION := 0.6   # clear a room this far under par for a blitz bonus
 const BLITZ_BONUS := 400
@@ -43,6 +45,17 @@ const UNSEEN_BONUS := 250
 const TIME_BONUS_PER_S := 40.0
 
 var mode := 0
+var stack := false            # this room is part of a Stack run
+var run := {}                 # the Stack run in progress
+## kept between runs: marks, relics, safehouse upgrades, the Echo
+var meta := {"marks": 0, "relics": {}, "ups": {}, "echo": {}, "runs": 0, "wins": 0, "best_floor": 0}
+var lasers := {}              # Vector2i -> true: laser grid cells
+var locks := {}               # Vector2i -> "steel" | "key"
+var seals: Array = []         # {body, p, d}: red barriers over the ways out until the room is clear
+var pedestals: Array = []     # {p, kind, id, price, hold, i}
+var safe_sel := 0
+var wipe := 0.0               # black fade between rooms
+var gate_msg_t := 0.0
 var title_sel := 0            # title menu: 0 start, 1 exit
 const TITLE_START := Rect2(W / 2.0 - 170, 446, 160, 40)
 const TITLE_EXIT := Rect2(W / 2.0 + 10, 446, 160, 40)
@@ -352,12 +365,15 @@ func _process(delta: float) -> void:
 					_next_radio()
 		elif st > 1.8:
 			set_state(S.PLAY)
+	wipe = maxf(0.0, wipe - delta * 3.5)
 	if state == S.PLAY:
 		_update_assist()
 		_update_slabs(delta * ts)
 		_update_alarm(delta)
 		_check_clear()
 		_check_exit()
+		if stack and state == S.PLAY:
+			_stack_update(delta)
 
 	var hide := (state == S.PLAY or state == S.INTRO or state == S.DEAD) or (using_pad and state != S.PAUSE)
 	var want := Input.MOUSE_MODE_HIDDEN if hide else Input.MOUSE_MODE_VISIBLE
@@ -375,7 +391,7 @@ func _handle_menu_input() -> void:
 	match state:
 		S.TITLE:
 			if Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("move_right"):
-				set_mode(1 - mode)
+				set_mode(wrapi(mode + (1 if Input.is_action_just_pressed("move_right") else -1), 0, MODES.size()))
 				Sfx.play("swing")
 			if can_quit() and (Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down")):
 				title_sel = 1 - title_sel
@@ -389,8 +405,12 @@ func _handle_menu_input() -> void:
 				elif can_quit() and TITLE_EXIT.has_point(mp):
 					title_sel = 1
 			if Input.is_action_just_pressed("fire") and not using_pad:
-				if mp.y > 240.0 and mp.y < 320.0 and absf(mp.x - W / 2.0) < 300.0:
-					set_mode(0 if mp.x < W / 2.0 else 1)
+				var picked := -1
+				for i in MODES.size():
+					if title_card(i).has_point(mp):
+						picked = i
+				if picked >= 0:
+					set_mode(picked)
 					title_sel = 0
 				elif can_quit() and TITLE_EXIT.has_point(mp):
 					title_sel = 1
@@ -412,23 +432,56 @@ func _handle_menu_input() -> void:
 				else:
 					set_state(S.PLAY)
 		S.DEAD:
-			if (go or Input.is_action_just_pressed("restart")) and st > 0.25:
+			if stack:
+				if (go or Input.is_action_just_pressed("restart") or pause) and st > 0.8:
+					open_safehouse()
+			elif (go or Input.is_action_just_pressed("restart")) and st > 0.25:
 				restart_level()
 		S.END:
 			if (go or pause) and st > 1.2:
-				start_run()
+				if stack:
+					open_safehouse()
+				else:
+					start_run()
+		S.SAFE:
+			var n := Stack.UPGRADES.size()
+			if Input.is_action_just_pressed("move_up"):
+				safe_sel = wrapi(safe_sel - 1, 0, n + 1)
+				Sfx.play("swing", -6.0)
+			if Input.is_action_just_pressed("move_down"):
+				safe_sel = wrapi(safe_sel + 1, 0, n + 1)
+				Sfx.play("swing", -6.0)
+			var rows := safe_rows()
+			var mp := get_viewport().get_mouse_position()
+			var hover := -1
+			if not using_pad:
+				for i in rows.size():
+					if rows[i].has_point(mp):
+						hover = i
+				if hover >= 0:
+					safe_sel = hover
+			var click := Input.is_action_just_pressed("fire") and hover >= 0
+			if (Input.is_action_just_pressed("confirm") or click) and st > 0.2:
+				if safe_sel == n:
+					begin_stack()
+				else:
+					buy_upgrade(safe_sel)
+			elif (Input.is_action_just_pressed("back") or pause) and st > 0.2:
+				set_state(S.TITLE)
 		S.PLAY:
 			if pause:
 				set_state(S.PAUSE)
 				return
-			if Input.is_action_just_pressed("restart"):
+			if Input.is_action_just_pressed("restart") and not stack:
 				restart_level()
 		S.PAUSE:
 			if (pause or Input.is_action_just_pressed("confirm")) and st > 0.1:
 				set_state(S.PLAY)
-			elif Input.is_action_just_pressed("restart"):
+			elif Input.is_action_just_pressed("restart") and not stack:
 				restart_level()
 			elif Input.is_action_just_pressed("back"):
+				if stack and player.alive:
+					_stack_over(false)   # walking out counts as going down
 				load_level(0)
 				set_state(S.TITLE)
 				Sfx.music.stop()
@@ -473,10 +526,21 @@ func set_mode(m: int) -> void:
 
 
 func mode_val(key: String) -> float:
-	return float(MODES[mode][key])
+	var v := float(MODES[mode][key])
+	if (key == "detect" or key == "hear") and has_mod("ghost"):
+		v *= 0.6
+	return v
+
+
+## Mode cards on the title screen.
+static func title_card(i: int) -> Rect2:
+	return Rect2(W / 2.0 - 433 + i * 290, 244, 286, 70)
 
 
 func start_run() -> void:
+	if is_stack_mode():
+		open_safehouse()
+		return
 	report = {}
 	radio_heard = {}
 	parries = 0
@@ -509,22 +573,34 @@ func restart_level() -> void:
 
 func load_level(i: int) -> void:
 	lvl = i
-	if world:
-		remove_child(world)
-		world.queue_free()
-	world = Node2D.new()
-	add_child(world)
-	move_child(world, 0)
-	rng.seed = 7919 * (i + 1)
+	stack = false
 	var data: Dictionary = Levels.DATA[i]
 	radio = [] if radio_heard.has(i) else data.get("radio", [])
 	radio_heard[i] = true
 	radio_i = 0
 	radio_c = 0.0
 	radio_wait = 0.0
-	var rows: Array = data["map"]
-	pal = Art.BOSS_PALETTE if i == Levels.DATA.size() - 1 else Art.PALETTES[i % Art.PALETTES.size()]
-	theme = Themes.get_theme(data.get("theme", ["docks", "club", "tower", "penthouse"][mini(i / 3, 3)]))
+	var p: Array = Art.BOSS_PALETTE if i == Levels.DATA.size() - 1 else Art.PALETTES[i % Art.PALETTES.size()]
+	var th: String = data.get("theme", ["docks", "club", "tower", "penthouse"][mini(i / 3, 3)])
+	_build(data["map"], th, p, 7919 * (i + 1))
+	_place_items(player.position, 7919 * (lvl + 1), ROOM_ITEMS[lvl % ROOM_ITEMS.size()])
+	set_state(S.INTRO)
+
+
+## Builds a room from ASCII rows: walls, doors, props, lights, guards, the player.
+func _build(rows: Array, theme_name: String, palette: Array, seed: int, start_at := Vector2.INF) -> void:
+	if world:
+		remove_child(world)
+		world.queue_free()
+	world = Node2D.new()
+	add_child(world)
+	move_child(world, 0)
+	rng.seed = seed
+	pal = palette
+	theme = Themes.get_theme(theme_name)
+	lasers = {}
+	seals = []
+	pedestals = []
 	lamps = []
 	flash_lights = []
 	grid = []
@@ -533,6 +609,8 @@ func load_level(i: int) -> void:
 	spawns = []
 	items = []
 	doors = {}
+	locks = {}
+	exit_pos = Vector2(-9999, -9999)
 	slabs = []
 	panels = []
 	alarm = false
@@ -613,7 +691,7 @@ func load_level(i: int) -> void:
 		for c in COLS:
 			var ch := row[c] if c < row.length() else "#"
 			var pos := Vector2(c * T + T / 2.0, r * T + T / 2.0)
-			line.append(1 if ch == "#" else (2 if ch == "D" else (3 if ch == "X" or ch == "O" else 0)))
+			line.append(1 if ch == "#" else (2 if ch == "D" or ch == "%" or ch == "K" else (3 if ch == "X" or ch == "O" else 0)))
 			if ch == "#" or ch == "X" or ch == "O":
 				astar.set_point_solid(Vector2i(c, r), true)
 			if ch == "X" or ch == "O":
@@ -628,9 +706,17 @@ func load_level(i: int) -> void:
 				spawns.append(pos)
 			elif ch == "A":
 				panels.append(pos)
+			elif ch == "=":
+				lasers[Vector2i(c, r)] = true
+				astar.set_point_solid(Vector2i(c, r), true)
+			elif ch == "%" or ch == "K":
+				locks[Vector2i(c, r)] = "steel" if ch == "%" else "key"
+				astar.set_point_solid(Vector2i(c, r), true)
 			elif "gdshbaB".contains(ch):
 				foes.append([ch, pos])
 		grid.append(line)
+	if start_at != Vector2.INF:
+		start = start_at
 
 	# merge horizontal runs of wall tiles into single collision rectangles
 	for r in ROWS:
@@ -695,7 +781,7 @@ func load_level(i: int) -> void:
 	player.game = self
 	player.position = start
 	ents.add_child(player)
-	_place_items(start)
+	_fence_off()
 
 	for f in foes:
 		var e := Enemy.new()
@@ -713,7 +799,6 @@ func load_level(i: int) -> void:
 				if pp != e.position:
 					e.has_patrol = true
 					e.patrol = pp
-	set_state(S.INTRO)
 
 
 func _patrol_point(from: Vector2) -> Vector2:
@@ -929,7 +1014,9 @@ func _make_door(cell: Vector2i, p: Array) -> void:
 	wt.open_s = true
 	wt.position = iso(body.position)
 	vis.add_child(wt)
-	doors[cell] = {"tile": wt, "body": body, "horiz": horiz}
+	var lock: String = locks.get(cell, "")
+	wt.lock = lock
+	doors[cell] = {"tile": wt, "body": body, "horiz": horiz, "lock": lock}
 
 
 # ---------------------------------------------------------------- lighting
@@ -1058,8 +1145,8 @@ func door_ahead(p: Vector2, ang: float, reach := 40.0) -> Vector2i:
 
 
 ## Kicks a door (and the rest of a double door) off its hinges.
-func kick_door(cell: Vector2i, u: Vector2) -> void:
-	if not doors.has(cell):
+func kick_door(cell: Vector2i, u: Vector2, heavy := false) -> void:
+	if not doors.has(cell) or not _lock_allows(cell, heavy):
 		return
 	dust(Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0), u, 12)
 	var group := [cell]
@@ -1084,7 +1171,7 @@ func kick_door(cell: Vector2i, u: Vector2) -> void:
 
 ## Guards open doors by hand: quiet, and the door swings aside.
 func guard_open_door(cell: Vector2i, u: Vector2) -> void:
-	if doors.has(cell):
+	if doors.has(cell) and doors[cell].get("lock", "") == "":
 		_open_door(cell, u, false)
 		Sfx.play("door", -8.0)
 
@@ -1206,10 +1293,9 @@ const ROOM_ITEMS := [["bottle"], ["bottle", "knife"], ["bottle", "bottle"], ["kn
 
 
 ## A couple of bottles and knives per room, on open floor away from the start.
-func _place_items(start: Vector2) -> void:
+func _place_items(start: Vector2, seed: int, kinds: Array) -> void:
 	var r := RandomNumberGenerator.new()
-	r.seed = 7919 * (lvl + 1)
-	var kinds: Array = ROOM_ITEMS[lvl % ROOM_ITEMS.size()]
+	r.seed = seed
 	for k in kinds:
 		for tries in 60:
 			var c := r.randi_range(1, COLS - 2)
@@ -1478,7 +1564,11 @@ func tier() -> int:
 	return n
 
 
+const MOD_PERKS := {"RICOCHET": "hollow", "MAGNET": "lode", "OVERDRIVE": "adrenal", "DOUBLE": "palms"}
+
 func perk(tier_name: String) -> bool:
+	if stack and MOD_PERKS.has(tier_name) and has_mod(MOD_PERKS[tier_name]):
+		return true
 	for t in TIERS:
 		if t["name"] == tier_name:
 			return combo >= int(t["at"])
@@ -1513,7 +1603,7 @@ func register_kill(pos: Vector2, base: int, label: String) -> void:
 	combo_prev = combo
 	combo += 1
 	combo_punch = 1.0
-	combo_t = maxf(COMBO_WINDOW - 0.08 * combo, 2.0)
+	combo_t = maxf(COMBO_WINDOW - 0.08 * combo, 2.0) * (1.6 if has_mod("fuse") else 1.0)
 	best_combo = maxi(best_combo, combo)
 	var pts := int(round(base * combo * mode_val("mult")))
 	score += pts
@@ -1533,7 +1623,7 @@ func register_kill(pos: Vector2, base: int, label: String) -> void:
 	if perk("TRIPLE"):
 		slow = maxf(slow, 0.18 + 0.04 * tr)
 		flash = maxf(flash, 0.25)
-	if perk("GODLIKE"):
+	if perk("GODLIKE") or (has_mod("tesla") and combo % 3 == 0):
 		_emp(pos)
 
 
@@ -1568,7 +1658,7 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	b.game = self
 	b.position = e.position
 	b.a = dir
-	b.kind = e.kind
+	b.kind = "p" if e.echo else e.kind
 	b.vel = Vector2.from_angle(dir) * 340.0
 	b.spin = randf_range(4.0, 9.0) * (1.0 if randf() < 0.5 else -1.0)
 	bodies_node.add_child(b)
@@ -1594,6 +1684,8 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	shake = maxf(shake, 9.0)
 	hitstop = maxf(hitstop, 0.045)
 	var where := e.position
+	if stack:
+		_stack_kill(e, finisher)
 	e.queue_free()
 	noise(where, 1.0 if quiet else BODY_TILES, false)
 	if enemies.is_empty():
@@ -1717,6 +1809,8 @@ func on_knockdown(e: Enemy) -> void:
 func player_die() -> void:
 	if not player.alive:
 		return
+	if stack and (player.inv > 0.0 or _soak_hit()):
+		return
 	_reset_combo()
 	player.alive = false
 	var pc := Body.new()
@@ -1734,6 +1828,8 @@ func player_die() -> void:
 	rumble(0.8, 1.0, 0.45)
 	shake = 16.0
 	flash = 1.0
+	if stack:
+		_stack_over(false)
 	set_state(S.DEAD)
 
 
@@ -1742,10 +1838,21 @@ func _check_clear() -> void:
 		return
 	cleared = true
 	Sfx.play("clear")
+	if stack:
+		var room := cur_room()
+		room["cleared"] = true
+		_unseal()
+		if room["type"] == "key":
+			_place_pedestals(room)
+		pop(player.position + Vector2(0, -30), ("LIFT OPEN" if exit_pos.x >= 0.0 else "WAYS OPEN") if player.has else "GET YOUR BULLET", Art.CYAN)
+		return
 	pop(player.position + Vector2(0, -30), "EXIT OPEN" if player.has else "GET YOUR BULLET", Art.CYAN)
 
 
 func _check_exit() -> void:
+	if stack:
+		_stack_exit()
+		return
 	if not cleared or not player.has or player.position.distance_to(exit_pos) > 26.0:
 		return
 	_room_report()
@@ -1842,6 +1949,9 @@ func _load_best() -> void:
 		if bests.is_empty() and not old.is_empty():
 			bests["ASSAULT"] = old
 		mode = clampi(int(cf.get_value("run", "mode", 0)), 0, MODES.size() - 1)
+		var m: Dictionary = cf.get_value("stack", "meta", {})
+		for k in m:
+			meta[k] = m[k]
 		if not bool(cf.get_value("display", "fullscreen", true)):
 			set_fullscreen.call_deferred(false, false)
 	best = bests.get(MODES[mode]["name"], {})
@@ -1851,6 +1961,555 @@ func _save_best() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("run", "bests", bests)
 	cf.set_value("run", "mode", mode)
+	cf.set_value("stack", "meta", meta)
 	if not OS.has_feature("web") and DisplayServer.get_name() != "headless":
 		cf.set_value("display", "fullscreen", is_fullscreen())
 	cf.save("user://best.cfg")
+
+
+# ---------------------------------------------------------------- the stack (roguelite)
+
+const BRASS := {"g": 3, "d": 2, "s": 4, "h": 5, "b": 8, "a": 3, "B": 60}
+
+func is_stack_mode() -> bool:
+	return bool(MODES[mode].get("stack", false))
+
+
+func has_mod(id: String) -> bool:
+	return stack and not run.is_empty() and id in run["mods"]
+
+
+func has_relic(id: String) -> bool:
+	return meta["relics"].has(id)
+
+
+func up_level(id: String) -> int:
+	return int(meta["ups"].get(id, 0))
+
+
+func cur_room() -> Dictionary:
+	if run.is_empty() or run["map"].is_empty():
+		return {}
+	return run["map"]["rooms"].get(run["cur"], {})
+
+
+func open_safehouse() -> void:
+	safe_sel = Stack.UPGRADES.size()
+	set_state(S.SAFE)
+
+
+func safe_rows() -> Array:
+	var out: Array = []
+	for i in Stack.UPGRADES.size():
+		out.append(Rect2(W / 2.0 - 300, 146 + i * 46, 600, 40))
+	out.append(Rect2(W / 2.0 - 130, 146 + Stack.UPGRADES.size() * 46 + 14, 260, 44))
+	return out
+
+
+func buy_upgrade(i: int) -> bool:
+	var u: Dictionary = Stack.UPGRADES[i]
+	var lv := up_level(u["id"])
+	var costs: Array = u["cost"]
+	if lv >= costs.size():
+		toast("ALREADY MAXED")
+		return false
+	if int(meta["marks"]) < int(costs[lv]):
+		toast("NOT ENOUGH MARKS")
+		Sfx.play("swing", -8.0)
+		return false
+	meta["marks"] = int(meta["marks"]) - int(costs[lv])
+	meta["ups"][u["id"]] = lv + 1
+	Sfx.play("pick")
+	toast("%s %s" % [u["name"], "I".repeat(lv + 1)])
+	_save_best()
+	return true
+
+
+func begin_stack() -> void:
+	report = {}
+	parries = 0
+	best_combo = 0
+	_reset_combo()
+	score = 0
+	deaths = 0
+	run_t = 0.0
+	meta["runs"] = int(meta["runs"]) + 1
+	run = {"floor": 0, "brass": 15 * up_level("stash"), "mods": [], "armor": 0, "kills": 0, "floors_done": 0,
+		"key": false, "map": {}, "cur": Vector2i.ZERO, "seed": randi(), "item": "", "deadman": false,
+		"echo_room": Vector2i(-1, -1), "relics_found": []}
+	if up_level("vest") > 0:
+		run["armor"] = 1
+	if up_level("habits") > 0:
+		var pool: Array = Stack.MODS.keys()
+		add_mod(pool[randi() % pool.size()])
+	Sfx.start_music()
+	_save_best()
+	_enter_floor(0)
+
+
+func add_mod(id: String) -> void:
+	if id in run["mods"]:
+		return
+	run["mods"].append(id)
+	if id == "kevlar":
+		run["armor"] = int(run["armor"]) + 1
+
+
+func _enter_floor(fi: int) -> void:
+	run["floor"] = fi
+	run["key"] = false
+	run["map"] = Stack.gen_floor(fi, int(run["seed"]) + fi * 104729, meta["relics"])
+	if fi > 0 and "kevlar" in run["mods"]:
+		run["armor"] = int(run["armor"]) + 1
+	run["deadman"] = has_relic("deadman")
+	run["echo_room"] = Vector2i(-1, -1)
+	var rooms: Dictionary = run["map"]["rooms"]
+	var ec: Dictionary = meta["echo"]
+	if not ec.is_empty() and int(ec["floor"]) == fi:
+		var fights: Array = []
+		for c in rooms:
+			if rooms[c]["type"] == "fight":
+				fights.append(c)
+		fights.sort()
+		if not fights.is_empty():
+			run["echo_room"] = fights[int(run["seed"]) % fights.size()]
+	if up_level("blueprints") > 0:
+		for c in rooms:
+			rooms[c]["seen"] = true
+	_enter_room(run["map"]["start"], -1)
+	var fl: Dictionary = Stack.FLOORS[fi]
+	radio = fl.get("radio", []) if int(meta["runs"]) <= 2 else []
+	radio_i = 0
+	radio_c = 0.0
+	radio_wait = 0.0
+	set_state(S.INTRO)
+
+
+## Loads one room of the floor. entry: the side you came in by, -1 for none.
+func _enter_room(cell: Vector2i, entry: int) -> void:
+	var rooms: Dictionary = run["map"]["rooms"]
+	var room: Dictionary = rooms[cell]
+	var fi: int = run["floor"]
+	run["cur"] = cell
+	room["visited"] = true
+	room["seen"] = true
+	for d in 4:
+		if room["links"][d]:
+			rooms[cell + Stack.DIRS[d]]["seen"] = true
+	var boss: bool = room["type"] == "boss"
+	if room["rows"].is_empty():
+		room["rows"] = Levels.DATA[Levels.DATA.size() - 1]["map"] if boss else Stack.build_room(room, fi)
+	var rows: Array = room["rows"].duplicate()
+	for r in rows.size():
+		var line: String = rows[r]
+		if room["cleared"]:
+			for ch in "gdshbaB":
+				line = line.replace(ch, ".")
+		rows[r] = line
+	for d in room["open"]:
+		for oc in Stack.opening(d):
+			var line: String = rows[oc.y]
+			rows[oc.y] = line.substr(0, oc.x) + "." + line.substr(oc.x + 1)
+	stack = true
+	lvl = Levels.DATA.size() - 1 if boss else 0
+	var palette: Array = Art.BOSS_PALETTE if boss else Art.PALETTES[(fi * 3 + int(room["seed"]) % 3) % Art.PALETTES.size()]
+	var at := Vector2(448, 272) if entry < 0 else Stack.entry_point(entry)
+	if boss:
+		at = Vector2.INF
+	_build(rows, Stack.FLOORS[fi]["theme"], palette, int(room["seed"]), at)
+	player.prev_pos = player.position
+	player.has = true
+	player.item = run["item"]
+	lvl_score0 = score
+	if not room["cleared"] and not boss:
+		_place_items(player.position, int(room["seed"]), [["bottle"], ["knife"], ["bottle", "knife"]][int(room["seed"]) % 3])
+	if cell == run["echo_room"] and not meta["echo"].is_empty():
+		_spawn_echo()
+	if enemies.is_empty():
+		cleared = true
+		room["cleared"] = true
+	else:
+		_seal(room)
+	_place_pedestals(room)
+	wipe = 1.0
+
+
+func _seal(room: Dictionary) -> void:
+	for d in 4:
+		if not room["links"][d]:
+			continue
+		for oc in Stack.opening(d):
+			var body := StaticBody2D.new()
+			body.collision_layer = 16
+			body.collision_mask = 0
+			var cs := CollisionShape2D.new()
+			var rect := RectangleShape2D.new()
+			rect.size = Vector2(T, T)
+			cs.shape = rect
+			body.add_child(cs)
+			body.position = Vector2(oc.x * T + T / 2.0, oc.y * T + T / 2.0)
+			world.add_child(body)
+			seals.append({"body": body, "p": body.position, "d": d})
+
+
+func _unseal() -> void:
+	for s in seals:
+		if is_instance_valid(s["body"]):
+			s["body"].queue_free()
+		burst(s["p"], Color("#ff2442"), 6, 120.0, 0.3, 2.0)
+	seals = []
+
+
+## The ways out: the map's outer wall stops at the openings, and a strip
+## outside it keeps anyone from wandering off the edge of the world.
+func _fence_off() -> void:
+	var b := StaticBody2D.new()
+	b.collision_layer = 1
+	b.collision_mask = 0
+	for rc in [Rect2(-T, -T, W + T * 2, T), Rect2(-T, H, W + T * 2, T), Rect2(-T, -T, T, H + T * 2), Rect2(W, -T, T, H + T * 2)]:
+		var cs := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = rc.size
+		cs.shape = rect
+		cs.position = rc.get_center()
+		b.add_child(cs)
+	world.add_child(b)
+	for cell in lasers:
+		var lb := StaticBody2D.new()
+		lb.collision_layer = 8
+		lb.collision_mask = 0
+		var lcs := CollisionShape2D.new()
+		var lr := RectangleShape2D.new()
+		lr.size = Vector2(T, T)
+		lcs.shape = lr
+		lb.add_child(lcs)
+		lb.position = Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0)
+		world.add_child(lb)
+
+
+func _place_pedestals(room: Dictionary) -> void:
+	pedestals = []
+	var fi: int = run["floor"]
+	var r := RandomNumberGenerator.new()
+	r.seed = int(room["seed"]) + 31
+	var offer: Array = room.get("offer", [])
+	if offer.is_empty() and (room["type"] == "shop" or room["type"] == "clinic" or (room["type"] == "relic" and room.get("relic", "") == "")):
+		var pool: Array = []
+		for k in Stack.MODS:
+			if not k in run["mods"]:
+				pool.append(k)
+		pool.sort()
+		var n := 1 if room["type"] == "relic" else 3
+		while offer.size() < n and not pool.is_empty():
+			var k: String = pool[r.randi() % pool.size()]
+			pool.erase(k)
+			offer.append(k)
+		room["offer"] = offer
+	var list: Array = []
+	match room["type"]:
+		"shop":
+			var price := int(round((28 + 12 * fi) * (1.0 - 0.2 * up_level("contacts"))))
+			for k in offer:
+				list.append({"kind": "mod", "id": k, "price": price + (r.randi() % 3) * 5})
+		"clinic":
+			for k in offer:
+				list.append({"kind": "mod", "id": k, "price": 0, "group": true})
+		"relic":
+			if room.get("relic", "") != "":
+				list.append({"kind": "relic", "id": room["relic"], "price": 0})
+			else:
+				for k in offer:
+					list.append({"kind": "mod", "id": k, "price": 0})
+		"cache":
+			list.append({"kind": "brass", "id": "", "price": 0, "amount": int(room.get("brass", 40))})
+		"key":
+			if room["cleared"] or enemies.is_empty():
+				list.append({"kind": "key", "id": "", "price": 0})
+	var sp := Stack.spots(list.size())
+	for i in list.size():
+		if i in room["taken"]:
+			continue
+		var pd: Dictionary = list[i]
+		pd["p"] = sp[i]
+		pd["i"] = i
+		pd["hold"] = 0.0
+		pedestals.append(pd)
+
+
+func pedestal_name(pd: Dictionary) -> String:
+	match pd["kind"]:
+		"mod": return Stack.MODS[pd["id"]]["name"]
+		"relic": return Stack.RELICS[pd["id"]]["name"]
+		"key": return "KEYCARD"
+	return "%d BRASS" % int(pd.get("amount", 0))
+
+
+func pedestal_col(pd: Dictionary) -> Color:
+	match pd["kind"]:
+		"mod": return Color(Stack.MODS[pd["id"]]["col"])
+		"relic": return Color(Stack.RELICS[pd["id"]]["col"])
+		"key": return Color("#ffd23d")
+	return Color("#e8c25a")
+
+
+func _update_pedestals(dt: float) -> void:
+	for pd in pedestals.duplicate():
+		var near := player.alive and player.position.distance_to(pd["p"]) < 24.0
+		if pd["kind"] == "brass" or pd["kind"] == "key":
+			if near:
+				_take(pd)
+			continue
+		var afford := int(pd["price"]) <= int(run["brass"])
+		if near and afford:
+			pd["hold"] = float(pd["hold"]) + dt
+			if pd["hold"] >= 0.7:
+				_take(pd)
+		else:
+			pd["hold"] = maxf(0.0, float(pd["hold"]) - dt * 2.0)
+
+
+func _take(pd: Dictionary) -> void:
+	var room := cur_room()
+	pedestals.erase(pd)
+	room["taken"].append(pd["i"])
+	var col := pedestal_col(pd)
+	var nm := pedestal_name(pd)
+	var desc := ""
+	match pd["kind"]:
+		"mod":
+			run["brass"] = int(run["brass"]) - int(pd["price"])
+			add_mod(pd["id"])
+			desc = Stack.MODS[pd["id"]]["desc"]
+			if pd.get("group", false):
+				# the clinic only does one job per visit
+				for o in pedestals.duplicate():
+					room["taken"].append(o["i"])
+					burst(o["p"], Color(1, 1, 1, 0.6), 10, 120.0, 0.4, 2.0)
+				pedestals = []
+		"relic":
+			meta["relics"][pd["id"]] = true
+			run["relics_found"].append(pd["id"])
+			if pd["id"] == "deadman":
+				run["deadman"] = true
+			desc = Stack.RELICS[pd["id"]]["desc"] + " For good."
+			_save_best()
+		"key":
+			run["key"] = true
+			desc = "The lift lobby door will open for you now."
+		"brass":
+			run["brass"] = int(run["brass"]) + int(pd["amount"])
+			desc = "Spend it at the Fence."
+	announce = "%s · %s" % [nm, desc]
+	announce_t = 1.8 if pd["kind"] == "relic" else 1.3
+	announce_col = col
+	Sfx.play("tier" if pd["kind"] == "relic" or pd["kind"] == "mod" else "pick")
+	rumble(0.4, 0.4, 0.2)
+	burst(pd["p"], col, 24, 260.0, 0.5, 3.0)
+	ripples.append({"p": pd["p"], "r": 90.0, "t": 0.0, "c": col})
+	flash = maxf(flash, 0.2)
+
+
+func _spawn_echo() -> void:
+	var best_p := Vector2.ZERO
+	var best_d := -1.0
+	for i in 40:
+		var c := Vector2i(rng.randi_range(2, COLS - 3), rng.randi_range(2, ROWS - 3))
+		if grid[c.y][c.x] != 0 or astar.is_point_solid(c):
+			continue
+		var p := Vector2(c.x * T + T / 2.0, c.y * T + T / 2.0)
+		var d := p.distance_to(player.position)
+		if d > best_d:
+			best_d = d
+			best_p = p
+	if best_d < 0.0:
+		return
+	var e := Enemy.new()
+	e.game = self
+	e.kind = "s"
+	e.echo = true
+	e.position = best_p
+	ents.add_child(e)
+	enemies.append(e)
+	e.a = (player.position - best_p).angle()
+	e.home_a = e.a
+	e.look_a = e.a
+
+
+## Walking out through an opening loads the room next door.
+func _check_ways() -> void:
+	var p := player.position
+	var d := -1
+	if p.y < T * 0.6:
+		d = 0
+	elif p.x > W - T * 0.6:
+		d = 1
+	elif p.y > H - T * 0.6:
+		d = 2
+	elif p.x < T * 0.6:
+		d = 3
+	if d < 0:
+		return
+	var room := cur_room()
+	if room.is_empty() or not room["links"][d]:
+		return
+	if not player.has:
+		player.position -= Vector2(Stack.DIRS[d]) * 6.0
+		if gate_msg_t <= 0.0:
+			toast("PICK UP YOUR ROUND FIRST")
+			gate_msg_t = 1.5
+		return
+	run["item"] = player.item
+	Sfx.play("door", -6.0)
+	_enter_room(room["c"] + Stack.DIRS[d], (d + 2) % 4)
+	set_state(S.PLAY)
+	st = 0.2
+
+
+func _stack_update(dt: float) -> void:
+	gate_msg_t = maxf(0.0, gate_msg_t - dt)
+	if not player.alive:
+		return
+	_update_pedestals(dt)
+	# brushing against a laser grid
+	if not lasers.is_empty() and gate_msg_t <= 0.0 and player.dash_t <= 0.0:
+		for cell in lasers:
+			var cp := Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0)
+			if player.position.distance_to(cp) < T * 0.5 + player.r + 3.0:
+				if has_relic("phase"):
+					toast("LASER GRID · DASH THROUGH IT (" + btn("SPACE", "A", "CROSS") + ")")
+				else:
+					toast("LASER GRID · A PHASE DASH COULD GET THROUGH")
+					burst(cp, Color("#ff2442"), 6, 100.0, 0.2, 1.5)
+				gate_msg_t = 2.5
+				break
+	_check_ways()
+
+
+## Locked doors only give to the right tool. Returns true if this kick may open it.
+func _lock_allows(cell: Vector2i, heavy: bool) -> bool:
+	var lock: String = doors[cell].get("lock", "")
+	if lock == "":
+		return true
+	var ok := false
+	if lock == "steel":
+		ok = heavy and has_relic("breach")
+		if not ok and gate_msg_t <= 0.0:
+			toast("STEEL SHUTTER · " + ("CHARGE A HEAVY" if has_relic("breach") else "SOMETHING HEAVIER COULD BREAK IT"))
+	elif lock == "key":
+		ok = bool(run.get("key", false))
+		if not ok and gate_msg_t <= 0.0:
+			toast("LOCKED · THE CREW BOSS ON THIS FLOOR HAS THE KEYCARD")
+	if not ok:
+		gate_msg_t = 2.0
+		Sfx.play("thud", -6.0)
+		shake = maxf(shake, 4.0)
+		impact_sparks(Vector2(cell.x * T + T / 2.0, cell.y * T + T / 2.0), Vector2.UP, 0.8)
+		return false
+	# remember it's open for the rest of the floor
+	var room := cur_room()
+	if not room.is_empty():
+		for d in 4:
+			if cell in Stack.opening(d):
+				room["open"][d] = true
+	toast("SHUTTER BREACHED" if lock == "steel" else "KEYCARD ACCEPTED")
+	return true
+
+
+func _volatile(pos: Vector2) -> void:
+	if not world:
+		return
+	ripples.append({"p": pos, "r": 120.0, "t": 0.0, "c": Color("#ff6a3d")})
+	burst(pos, Color("#ff6a3d"), 30, 420.0, 0.45, 3.5)
+	flash_light(pos, Color("#ff8a3d"), 260.0, 2.2, 0.3)
+	Sfx.play("emp")
+	shake = maxf(shake, 12.0)
+	for e in enemies.duplicate():
+		if not is_instance_valid(e):
+			continue
+		var d: float = e.position.distance_to(pos)
+		if d < 64.0 and e.kind != "B" and e.kind != "b":
+			register_kill(e.position, 100, "BLAST")
+			kill(e, (e.position - pos).angle(), false, "blowback")
+		elif d < 140.0:
+			e.stun = maxf(e.stun, 1.2)
+			e.knock = (e.position - pos).normalized() * 320.0
+
+
+## A plate or the relic soaks a killing blow. Returns true if it did.
+func _soak_hit() -> bool:
+	var label := ""
+	if int(run["armor"]) > 0:
+		run["armor"] = int(run["armor"]) - 1
+		label = "PLATE CRACKED"
+	elif run["deadman"]:
+		run["deadman"] = false
+		label = "DEAD MAN'S HAND"
+	else:
+		return false
+	player.inv = 1.1
+	shake = 14.0
+	flash = 0.7
+	hitstop = maxf(hitstop, 0.12)
+	rumble(0.7, 0.8, 0.3)
+	Sfx.play("thud")
+	ripples.append({"p": player.position, "r": 110.0, "t": 0.0, "c": Color("#7fffd4")})
+	burst(player.position, Color("#c9d6e0"), 20, 300.0, 0.4, 2.5)
+	pop(player.position + Vector2(0, -36), label, Color("#7fffd4"))
+	for e in enemies:
+		if is_instance_valid(e) and e.position.distance_to(player.position) < 90.0 and e.kind != "B":
+			e.stun = maxf(e.stun, 0.8)
+			e.knock = (e.position - player.position).normalized() * 380.0
+	return true
+
+
+func _stack_over(won: bool) -> void:
+	var fi: int = run["floor"]
+	var earned: int = 1 + int(run["floors_done"]) * 2 + int(run["kills"]) / 8 + (8 if won else 0)
+	if won:
+		earned += int(run["brass"]) / 25
+		meta["wins"] = int(meta["wins"]) + 1
+		meta["echo"] = {}
+	else:
+		# whatever you were carrying stays down there with your echo
+		meta["echo"] = {"floor": fi, "brass": int(run["brass"])} if int(run["brass"]) > 0 and fi < 3 else {}
+	meta["marks"] = int(meta["marks"]) + earned
+	meta["best_floor"] = maxi(int(meta["best_floor"]), fi + (2 if won else 1))
+	end_info = {"stack": true, "won": won, "floor": fi, "brass": int(run["brass"]), "marks": earned,
+		"kills": int(run["kills"]), "time": run_t, "mods": run["mods"].duplicate(), "score": score,
+		"relics": run["relics_found"].duplicate()}
+	_save_best()
+
+
+func _stack_exit() -> void:
+	if exit_pos.x < 0.0 or not cleared or not player.has or player.position.distance_to(exit_pos) > 26.0:
+		return
+	Sfx.play("exit")
+	if cur_room()["type"] == "boss":
+		_stack_over(true)
+		set_state(S.END)
+		return
+	run["floors_done"] = int(run["floors_done"]) + 1
+	run["item"] = player.item
+	_enter_floor(int(run["floor"]) + 1)
+
+
+func _stack_kill(e: Enemy, finisher: bool) -> void:
+	var gain: int = BRASS.get(e.kind, 3)
+	if has_mod("gilded"):
+		gain = int(ceil(gain * 1.5))
+	if e.echo and not meta["echo"].is_empty():
+		var back := int(meta["echo"]["brass"])
+		gain += back
+		meta["echo"] = {}
+		run["echo_room"] = Vector2i(-1, -1)
+		pop(e.position + Vector2(0, -60), "ECHO LAID TO REST", Color("#7fd6ff"))
+		ripples.append({"p": e.position, "r": 140.0, "t": 0.0, "c": Color("#7fd6ff")})
+		_save_best()
+	run["brass"] = int(run["brass"]) + gain
+	run["kills"] = int(run["kills"]) + 1
+	pops.append({"p": e.position + Vector2(0, -44), "text": "+%d BRASS" % gain, "c": Color("#e8c25a"), "t": 0.0, "size": 13})
+	if has_mod("leech") and (player.melee_t >= 0.0 or player.lunge_t > 0.0 or player.vis_t >= 0.0):
+		player.dash_cd = 0.0
+		combo_t = maxf(combo_t, COMBO_WINDOW)
+	if has_mod("volatile") and finisher:
+		_volatile.call_deferred(e.position)

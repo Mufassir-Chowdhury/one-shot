@@ -1,6 +1,6 @@
 # One Shot
 
-A fast top-down action game built in **Godot 4.8**. You carry a single bullet. Fire it, then walk over to where it landed and pick it up before you can shoot again. A campaign of four chapters and fourteen rooms, one-hit deaths, instant restarts.
+A fast top-down action game built in **Godot 4.8**. You carry a single bullet. Fire it, then walk over to where it landed and pick it up before you can shoot again. A campaign of four chapters and fourteen rooms, one-hit deaths, instant restarts, and **The Stack**: a roguelite climb through a building that rebuilds itself every run.
 
 ## Story
 
@@ -165,6 +165,70 @@ draining bar under the top bar.
 When you leave a room, the next room's intro shows a breakdown of the room you
 just cleared.
 
+## The Stack (roguelite mode)
+
+Pick **THE STACK** on the title screen. Every run is a new building: three
+generated floors (the docks, the club, the tower), then the penthouse.
+
+- **Floors are maps, not corridors.** Each floor is a grid of 13 to 16
+  rooms. Some are ordinary fights, and the rest are: a stairwell to start in,
+  the Fence, a chrome clinic, a relic vault, stash rooms, the crew boss who
+  carries the keycard, and the lift lobby. Walk out through a gap in the
+  wall and you're in the next room, coming in from the opposite side.
+  Pause shows the whole map: `$` Fence, `+` clinic, `R` relic, `C` stash,
+  `K` keycard, `L` lift, `!` guards still standing, `?` your Echo.
+- **Rooms seal.** Red barriers drop over every way out while guards are
+  alive, and lift when the room is clear. Cleared rooms stay cleared for the
+  rest of the floor. You can't leave without your round.
+- **Going up.** The lift lobby is behind a keycard door. Kill the crew boss,
+  take the card, clear the elite at the lift and step on.
+- **Brass and chrome.** Kills pay brass. Spend it at the Fence on chrome:
+  run mods that last until you die. A clinic gives you one free piece out of
+  three. Stand on a pedestal for a moment to take what's on it.
+
+| Chrome | Effect |
+|---|---|
+| Hollowpoint | After a wall hit, your round seeks another target |
+| Lodestone | Once it lands, your round flies back to you |
+| Adrenal Pump | Faster on your feet, and the dash recovers quicker |
+| Wide Palms | Pick up the round from much further away |
+| Long Fuse | Chains take 60% longer to lapse |
+| Leech | Melee kills reset your dash and refill the chain |
+| Volatile | Executions blow up and flatten nearby guards |
+| Ghost Soles | Guards take 40% longer to see or hear you |
+| Tesla Spine | Every third kill in a chain sets off an EMP |
+| Gilded | Kills pay out 50% more brass |
+| Kevlar Weave | One armour plate now, and a new one every floor |
+
+- **Relics open the building up.** These are found once and kept for good,
+  and each one opens a kind of gate you'll have walked past on an earlier
+  run:
+
+| Relic | Found on | Opens |
+|---|---|---|
+| Phase Dash | Floor one's relic vault | Violet laser grids: dash straight through them |
+| Breacher | Floor two, behind a laser grid | Steel shutters with hazard stripes: a fully charged heavy tears them open |
+| Dead Man's Hand | Floor three, behind a steel shutter | Once per floor, a killing blow doesn't take |
+
+  Every floor also has stash rooms full of brass behind gates you probably
+  can't open yet.
+- **Your Echo.** When you die, the brass you were carrying stays behind with
+  your Echo: a ghost of you, armed, in a room on the floor where you fell.
+  Find it on your next run and put it down to take the brass back. Die again
+  before you do and the old Echo is gone for good.
+- **Safehouse.** Every run pays marks (floors climbed, kills, and a big bonus
+  for a win). Between runs you spend them on what you start with:
+
+| Upgrade | Effect |
+|---|---|
+| Stash (3 levels) | Start with 15 more brass per level |
+| Old Vest | Start with one armour plate |
+| Contacts (2 levels) | The Fence charges 20% less per level |
+| Blueprints | Every floor is mapped when you arrive |
+| Old Habits | Start with a random piece of chrome |
+
+Relics, marks, upgrades and the Echo are saved alongside your best scores.
+
 ## Combos
 
 Every kill within about three seconds of the last one adds to the chain, and
@@ -216,6 +280,7 @@ scripts/enemy.gd       guard AI (perception, states, A* pathing via AStarGrid2D)
 scripts/player.gd      movement, dash, firing
 scripts/bullet.gd      the one round: piercing, shield blocks, pickup
 scripts/levels.gd      the campaign: rooms as ASCII maps, themes, chapter cards, radio lines, ending
+scripts/stack.gd       the roguelite: floor graphs, room generator, chrome, relics, safehouse upgrades
 scripts/themes.gd      per-place materials, light and props
 scripts/sfx.gd         synthesised sound effects and music (no audio files)
 scripts/rig.gd         painted characters: posed 3D skeleton, IK, cloth, falls
@@ -225,5 +290,7 @@ tests/smoke_test.tscn  headless test: godot --headless res://tests/smoke_test.ts
 ```
 
 Rooms are plain text in `scripts/levels.gd`: `#` wall, `D` door, `P` player, `E` exit, `X` / `O` furniture (the theme picks what), `L` lamp, `A` alarm panel, `g` grunt, `d` dog, `s` gunner, `h` riot shield, `b` brute, `a` alarm runner, `B` boss, `S` boss reinforcement spawn. Each room also has a `theme`, a tip, and optional `radio` lines and `chapter` card.
+
+The Stack writes its rooms in the same ASCII, with `=` laser grid, `%` steel shutter and `K` keycard door on the openings in the outer wall. Rooms are generated from layouts (pillars, split walls, an inner room, shelving), then flood-filled to check that every way in, every pedestal and the lift can be reached; a layout that fails is thrown away and another one is tried.
 
 Fonts: Audiowide and Chakra Petch, SIL Open Font License (see `fonts/`).

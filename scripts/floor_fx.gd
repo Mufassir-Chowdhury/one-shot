@@ -15,14 +15,35 @@ func _draw() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	var p := 0.5 + 0.5 * sin(t * 6.0)
 
+	if g.stack:
+		for s in g.seals:
+			draw_rect(Rect2(s["p"] - Vector2(16, 16), Vector2(32, 32)), Color(1, 0.1, 0.2, 0.1 + 0.08 * p))
+		for cell in g.lasers:
+			var lp := Vector2(cell.x * Game.T, cell.y * Game.T)
+			draw_rect(Rect2(lp, Vector2(32, 32)), Color(0.78, 0.42, 1.0, 0.12 + 0.1 * p))
+			draw_rect(Rect2(lp + Vector2(3, 3), Vector2(26, 26)), Color(0.78, 0.42, 1.0, 0.5), false, 1.0)
+		for pd in g.pedestals:
+			var pc := g.pedestal_col(pd)
+			draw_circle(pd["p"], 17.0, Color("#121216"))
+			draw_arc(pd["p"], 17.0, 0, TAU, 28, Color(pc, 0.8), 2.0, true)
+			draw_arc(pd["p"], 22.0 + p * 4.0, 0, TAU, 28, Color(pc, 0.25), 1.5, true)
 	# exit pad
+	if g.exit_pos.x >= 0.0:
+		_exit_pad(g, p)
+	_rest(g, t, p)
+
+
+func _exit_pad(g: Game, p: float) -> void:
 	var er := Rect2(g.exit_pos - Vector2(15, 15), Vector2(30, 30))
 	var open := g.cleared and g.player.has
 	var ec := Color(g.theme.get("accent", "#e8412c")).lightened(0.15) if open else (Color("#ffb000") if g.cleared else Color("#ff2442"))
 	draw_rect(er, Color(ec, (0.25 + p * 0.35) if open else 0.12))
 	draw_rect(er, Color(ec, 0.9 if open else 0.45), false, 2.0)
 	draw_rect(er.grow(-6), Color(ec, 0.5 if open else 0.2), false, 1.0)
-	draw_string(Art.FONT, g.exit_pos + Vector2(-15, 4), "EXIT", HORIZONTAL_ALIGNMENT_CENTER, 30, 10, Color(ec, 0.95 if open else 0.5))
+	draw_string(Art.FONT, g.exit_pos + Vector2(-15, 4), "LIFT" if g.stack and g.cur_room().get("type", "") == "elite" else "EXIT", HORIZONTAL_ALIGNMENT_CENTER, 30, 10, Color(ec, 0.95 if open else 0.5))
+
+
+func _rest(g: Game, t: float, p: float) -> void:
 
 	# sound ripples
 	for n in g.ripples:

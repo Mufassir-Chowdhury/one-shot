@@ -20,7 +20,7 @@ func _center(s: String, y: float, size: int, col: Color, f: Font = Art.FONT) -> 
 
 
 func _hint(g: Game) -> String:
-	var h: String = Levels.DATA[g.lvl]["hint"]
+	var h: String = _stack_hint(g) if g.stack else Levels.DATA[g.lvl]["hint"]
 	return h.replace("{fire}", g.btn("Click", "RT", "R2")).replace("{dash}", g.btn("Space", "A", "Cross")).replace("{melee}", g.btn("F or right-click", "RB", "R1")).replace("{throw}", g.btn("G", "LB", "L1"))
 
 
@@ -32,8 +32,11 @@ static func fmt(t: float) -> String:
 func _draw() -> void:
 	var g := game
 	var t := Time.get_ticks_msec() / 1000.0
-	if g.state != Game.S.TITLE:
-		_bar(g, t)
+	if g.state != Game.S.TITLE and g.state != Game.S.SAFE:
+		if g.stack:
+			_stack_bar(g, t)
+		else:
+			_bar(g, t)
 	if g.state == Game.S.PLAY or g.state == Game.S.INTRO or g.state == Game.S.DEAD:
 		_cross(g)
 	if g.flash > 0.0:
@@ -47,24 +50,48 @@ func _draw() -> void:
 	match g.state:
 		Game.S.TITLE:
 			_title(g, t)
+		Game.S.SAFE:
+			_safehouse(g, t)
 		Game.S.INTRO:
-			_intro(g, t)
+			if g.stack:
+				_stack_intro(g, t)
+			else:
+				_intro(g, t)
 		Game.S.DEAD:
-			draw_rect(Rect2(0, Game.H / 2.0 - 70, Game.W, 130), Color(0.23, 0, 0.06, 0.66))
-			_center("DEAD", Game.H / 2.0 + 10, 64, Art.PINK, Art.TITLE)
-			_center(g.btn("Press R or click to retry the room", "Press A or Y to retry the room", "Press Cross or Triangle to retry the room"), Game.H / 2.0 + 44, 18, Color.WHITE)
+			if g.stack:
+				_stack_dead(g, t)
+			else:
+				_dead(g)
 		Game.S.END:
-			_end(g)
+			if g.stack:
+				_stack_end(g, t)
+			else:
+				_end(g)
 		Game.S.PAUSE:
 			draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.05, 0.01, 0.08, 0.75))
-			_center("PAUSED", Game.H / 2.0 - 40, 64, Color.WHITE, Art.TITLE)
-			_center(g.btn("Esc: resume   ·   R: restart room   ·   Q: quit to title   ·   Tab: aim assist   ·   F11: fullscreen", "Start / A: resume   ·   Y: restart room   ·   B: quit to title   ·   Back: aim assist", "Options / Cross: resume   ·   Triangle: restart room   ·   Circle: quit to title   ·   Share: aim assist"), Game.H / 2.0 + 10, 16, Color(1, 1, 1, 0.85))
-			_center("Aim assist " + ("on" if g.aim_assist else "off"), Game.H / 2.0 + 40, 16, Art.CYAN)
+			if g.stack:
+				_stack_pause(g, t)
+			else:
+				_pause(g)
+	if g.wipe > 0.0:
+		draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0, 0, 0, g.wipe * g.wipe))
 	if g.toast_t > 0.0:
 		var al := minf(1.0, g.toast_t)
 		var tw := Art.FONT.get_string_size(g.toast_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 28.0
 		draw_rect(Rect2(Game.W / 2.0 - tw / 2.0, 64, tw, 26), Color(0, 0, 0, 0.75 * al))
 		_txt(g.toast_text, Vector2(0, 82), 15, Color(Art.CYAN, al), HORIZONTAL_ALIGNMENT_CENTER, Game.W)
+
+
+func _dead(g: Game) -> void:
+	draw_rect(Rect2(0, Game.H / 2.0 - 70, Game.W, 130), Color(0.23, 0, 0.06, 0.66))
+	_center("DEAD", Game.H / 2.0 + 10, 64, Art.PINK, Art.TITLE)
+	_center(g.btn("Press R or click to retry the room", "Press A or Y to retry the room", "Press Cross or Triangle to retry the room"), Game.H / 2.0 + 44, 18, Color.WHITE)
+
+
+func _pause(g: Game) -> void:
+	_center("PAUSED", Game.H / 2.0 - 40, 64, Color.WHITE, Art.TITLE)
+	_center(g.btn("Esc: resume   ·   R: restart room   ·   Q: quit to title   ·   Tab: aim assist   ·   F11: fullscreen", "Start / A: resume   ·   Y: restart room   ·   B: quit to title   ·   Back: aim assist", "Options / Cross: resume   ·   Triangle: restart room   ·   Circle: quit to title   ·   Share: aim assist"), Game.H / 2.0 + 10, 16, Color(1, 1, 1, 0.85))
+	_center("Aim assist " + ("on" if g.aim_assist else "off"), Game.H / 2.0 + 40, 16, Art.CYAN)
 
 
 func _bar(g: Game, t: float) -> void:
@@ -89,7 +116,11 @@ func _bar(g: Game, t: float) -> void:
 	draw_line(Vector2(160 + pw * (1.0 - Game.BLITZ_FRACTION), 34), Vector2(160 + pw * (1.0 - Game.BLITZ_FRACTION), 42), Color(1, 1, 1, 0.6), 1.0)
 	if not g.spotted and g.state == Game.S.PLAY and not g.alarm:
 		_txt("UNSEEN", Vector2(290, 44), 12, Color(1, 1, 1, 0.55))
+	_lower(g, t)
 
+
+## Ammo, off-hand slot, controls line, hint, chain meter and alarm: every mode.
+func _lower(g: Game, t: float) -> void:
 	var has := g.player.has
 	var y := Game.H - 40.0
 	var box := Rect2(6, y - 6, 150 if has else 178, 34)
@@ -129,7 +160,7 @@ func _bar(g: Game, t: float) -> void:
 		draw_rect(Rect2(0, Game.H - 4, Game.W, 4), Color(1, 0.1, 0.15, 0.6 + 0.4 * pulse))
 		draw_rect(Rect2(0, 0, Game.W, Game.H), Color(1, 0.05, 0.1, 0.06 * pulse))
 		_txt("ALARM", Vector2(0, 44), 14, Color(1, 0.2, 0.25, 0.6 + 0.4 * pulse), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 16)
-	if g.cleared and g.state == Game.S.PLAY:
+	if g.cleared and g.state == Game.S.PLAY and not g.stack:
 		var c := Art.CYAN if sin(t * 8.0) > 0.0 else Color.WHITE
 		_center("ROOM CLEAR · REACH THE EXIT" if has else "ROOM CLEAR · PICK UP YOUR BULLET", 50, 16, c)
 
@@ -159,11 +190,11 @@ func _title(g: Game, t: float) -> void:
 	draw_string(Art.TITLE, tp + Vector2(3, 0) - jit, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color(Art.PINK, 0.85))
 	draw_string(Art.TITLE, tp, "ONE SHOT", HORIZONTAL_ALIGNMENT_CENTER, Game.W, 88, Color.WHITE)
 	Art.glow_line(self, Vector2(Game.W / 2.0 - 230, 196), Vector2(Game.W / 2.0 + 230, 196), Art.PINK, 2.0)
-	_center("They issue you one round. Fire it. Go get it back.   Four chapters, fourteen rooms.", 224, 17, Color("#ece6da"))
+	_center("They issue you one round. Fire it. Go get it back.   Story: fourteen rooms.  The Stack: a new building every run.", 224, 15, Color("#ece6da"))
 	for i in Game.MODES.size():
 		var m: Dictionary = Game.MODES[i]
 		var sel := i == g.mode
-		var r := Rect2(Game.W / 2.0 - 290 + i * 300, 244, 280, 70)
+		var r := Game.title_card(i)
 		var c := Color(m["col"])
 		draw_rect(r, Color(c, 0.16 if sel else 0.04))
 		draw_rect(r, Color(c, 1.0 if sel else 0.3), false, 2.0 if sel else 1.0)
@@ -172,8 +203,15 @@ func _title(g: Game, t: float) -> void:
 		_txt(m["name"], r.position + Vector2(14, 26), 22, c if sel else Color(c, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, Art.TITLE)
 		_txt(m["line1"], r.position + Vector2(14, 46), 12, Color(1, 1, 1, 0.85 if sel else 0.45))
 		_txt(m["line2"], r.position + Vector2(14, 62), 12, Color(1, 1, 1, 0.85 if sel else 0.45))
-	_center(g.btn("A / D or click to choose a style", "Left / right to choose a style", "Left / right to choose a style"), 332, 12, Color(1, 1, 1, 0.55))
-	if not g.best.is_empty():
+	_center(g.btn("A / D or click to choose a mode", "Left / right to choose a mode", "Left / right to choose a mode"), 332, 12, Color(1, 1, 1, 0.55))
+	if g.is_stack_mode():
+		var mt := g.meta
+		var rel: Array = []
+		for k in Stack.RELICS:
+			if g.has_relic(k):
+				rel.append(Stack.RELICS[k]["name"])
+		_center("Runs %d · Wins %d · Highest floor %d · Marks %d · Relics: %s" % [int(mt["runs"]), int(mt["wins"]), int(mt["best_floor"]), int(mt["marks"]), ", ".join(rel) if not rel.is_empty() else "none yet"], 356, 14, Color("#c86bff"))
+	elif not g.best.is_empty():
 		_center("Best %s: %d pts · %s · %d deaths · chain x%d" % [Game.MODES[g.mode]["name"], int(g.best["score"]), fmt(float(g.best["time"])), int(g.best["deaths"]), int(g.best.get("chain", 0))], 356, 15, Art.CYAN)
 	_center("Keyboard + mouse:  WASD move · mouse aim · click fire · F/right-click melee · G/middle-click throw · Space/Shift dash · R restart · Tab aim assist · Esc pause", 384, 12, Color(1, 1, 1, 0.7))
 	_center("Controller:  left stick move · right stick aim · RT fire · RB/X melee · LB throw · A/LT dash · Y restart · Start pause · Back aim assist", 402, 12, Color(1, 1, 1, 0.7))
@@ -330,3 +368,227 @@ func _end(g: Game) -> void:
 	_center("S: under 7:30 with 5 deaths or fewer · A: under 10:00 with 12 or fewer", 372, 15, Color(1, 1, 1, 0.55))
 	if g.st > 1.2:
 		_center(g.btn("Click or press Enter to run it again", "Press A or Start to run it again", "Press Cross or Options to run it again"), 430, 20, Color.WHITE)
+
+
+# ---------------------------------------------------------------- the stack
+
+const ROOM_ICON := {"start": "S", "shop": "$", "clinic": "+", "relic": "R", "cache": "C", "key": "K", "elite": "L", "boss": "B", "fight": ""}
+const GATE_COL := {"key": "#ffd23d", "laser": "#c86bff", "steel": "#ffb000"}
+const VIOLET := Color("#c86bff")
+const GOLD := Color("#e8c25a")
+
+
+func _stack_hint(g: Game) -> String:
+	var room := g.cur_room()
+	match room.get("type", ""):
+		"start":
+			return "Rooms seal until they're clear. Walk out through a gap in the wall to move on." if int(g.run["floor"]) == 0 else ""
+		"shop":
+			return "Stand on a pedestal to buy what's on it with brass."
+		"clinic":
+			return "Free chrome. Stand on one to take it. The others go."
+		"relic":
+			return "Stand on the altar."
+		"key":
+			return "The crew boss is carrying the keycard to the lift."
+		"elite":
+			return "Clear the lobby, then step onto the lift."
+	return ""
+
+
+func _stack_bar(g: Game, t: float) -> void:
+	var run := g.run
+	var room := g.cur_room()
+	draw_rect(Rect2(0, 0, Game.W, 26), Color(0.02, 0.01, 0.05, 0.8))
+	Art.glow_line(self, Vector2(0, 26), Vector2(Game.W, 26), Color(VIOLET, 0.8), 1.0)
+	var fi: int = run["floor"]
+	_txt("F%d  %s" % [fi + 1, String(room.get("name", "")).to_upper()], Vector2(10, 19), 15, Color.WHITE)
+	_txt("%d BRASS" % int(run["brass"]), Vector2(0, 19), 15, GOLD, HORIZONTAL_ALIGNMENT_CENTER, Game.W)
+	_txt("%s   KILLS %d" % [fmt(g.run_t), int(run["kills"])], Vector2(0, 19), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 10)
+	# what you're carrying: plates, the relic's last chance, keycard, relics
+	var x := 10.0
+	for i in int(run["armor"]):
+		draw_rect(Rect2(x, 34, 10, 12), Color("#9aa4ad"))
+		draw_rect(Rect2(x, 34, 10, 12), Color.WHITE, false, 1.0)
+		x += 14.0
+	if run["deadman"]:
+		draw_circle(Vector2(x + 6, 40), 6.0, Color("#7fffd4", 0.8))
+		x += 16.0
+	if run["key"]:
+		draw_rect(Rect2(x, 35, 16, 10), Color("#ffd23d"))
+		x += 22.0
+	for k in Stack.RELICS:
+		if g.has_relic(k):
+			var c := Color(Stack.RELICS[k]["col"])
+			_txt(String(Stack.RELICS[k]["name"]), Vector2(x, 45), 11, c)
+			x += Art.FONT.get_string_size(String(Stack.RELICS[k]["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0
+	# chrome mods, stacked up from the ammo box
+	var y := Game.H - 56.0
+	for m in run["mods"]:
+		_txt(String(Stack.MODS[m]["name"]), Vector2(10, y), 11, Color(Stack.MODS[m]["col"], 0.85))
+		y -= 14.0
+	if not g.seals.is_empty() and g.state == Game.S.PLAY:
+		var pulse := 0.6 + 0.4 * sin(t * 6.0)
+		_txt("SEALED · CLEAR THE ROOM", Vector2(0, 45), 13, Color(1, 0.35, 0.4, pulse), HORIZONTAL_ALIGNMENT_RIGHT, Game.W - 16)
+	_minimap(g, Vector2(Game.W - 12 - Stack.GW * 20, Game.H - 30 - Stack.GH * 14), Vector2(20, 14), false, t)
+	_lower(g, t)
+
+
+func _minimap(g: Game, origin: Vector2, csz: Vector2, big: bool, t: float) -> void:
+	var rooms: Dictionary = g.run["map"]["rooms"]
+	var cur: Vector2i = g.run["cur"]
+	draw_rect(Rect2(origin - Vector2(6, 6), Vector2(Stack.GW, Stack.GH) * csz + Vector2(10, 10)), Color(0, 0, 0, 0.55))
+	var gap := 3.0 if not big else 6.0
+	for c in rooms:
+		var room: Dictionary = rooms[c]
+		if not room["seen"]:
+			continue
+		var r := Rect2(origin + Vector2(c) * csz, csz - Vector2(gap, gap))
+		var mid := r.get_center()
+		# corridors to the rooms you know about
+		for d in 4:
+			if not room["links"][d]:
+				continue
+			var o: Vector2i = c + Stack.DIRS[d]
+			if not rooms.has(o) or not rooms[o]["seen"]:
+				continue
+			var lc := Color(1, 1, 1, 0.35)
+			if room["gates"].has(d) and not room["open"].has(d):
+				lc = Color(GATE_COL[room["gates"][d]])
+			var e := mid + Vector2(Stack.DIRS[d]) * (csz * 0.5)
+			draw_line(mid + Vector2(Stack.DIRS[d]) * (csz * 0.3), e, lc, 2.0 if not big else 3.0)
+		var col := Color(0.8, 0.8, 0.86, 0.45) if room["visited"] else Color(0.8, 0.8, 0.86, 0.12)
+		if c == cur:
+			col = Color(VIOLET, 0.6 + 0.3 * sin(t * 6.0))
+		draw_rect(r, col)
+		draw_rect(r, Color(1, 1, 1, 0.5 if room["visited"] else 0.25), false, 1.0)
+		var icon: String = ROOM_ICON.get(room["type"], "")
+		var ic := Color.WHITE
+		if c == g.run["echo_room"] and not g.meta["echo"].is_empty():
+			icon = "?"
+			ic = Color("#7fd6ff")
+		elif room["type"] == "fight" and not room["cleared"] and room["visited"]:
+			icon = "!"
+			ic = Color("#ff4d5e")
+		if icon != "":
+			var fs := 10 if not big else 16
+			draw_string(Art.FONT, Vector2(r.position.x, mid.y + fs * 0.38), icon, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, ic)
+
+
+func _stack_intro(g: Game, t: float) -> void:
+	var fi: int = g.run["floor"]
+	var fl: Dictionary = Stack.FLOORS[fi]
+	draw_rect(Rect2(0, 48, Game.W, 164), Color(0, 0, 0, 0.74))
+	draw_line(Vector2(Game.W / 2.0 - 120, 88), Vector2(Game.W / 2.0 + 120, 88), Color(VIOLET, 0.8), 2.0)
+	_center("THE STACK  ·  FLOOR %d OF %d" % [fi + 1, Stack.FLOORS.size()], 80, 15, VIOLET)
+	_center(String(fl["name"]), 128, 44, Color.WHITE, Art.TITLE)
+	_center(String(fl["sub"]), 150, 14, Color(1, 1, 1, 0.7))
+	var ec: Dictionary = g.meta["echo"]
+	if not ec.is_empty() and int(ec["floor"]) == fi:
+		_center("Your Echo is somewhere on this floor, holding %d brass." % int(ec["brass"]), 178, 14, Color("#7fd6ff"))
+	else:
+		_center("Find the keycard. Clear the lift lobby. Go up.", 178, 14, Art.BULLET)
+	var gates: Array = []
+	for k in Stack.RELICS:
+		if Stack.RELICS[k]["gate"] != "" and not g.has_relic(k):
+			gates.append(k)
+	if not gates.is_empty():
+		_center("Some doors here won't open yet. Remember where they are.", 200, 12, Color(1, 1, 1, 0.5))
+	if g.radio_i < g.radio.size():
+		_radio(g, t)
+	elif g.st < 1.8:
+		_minimap(g, Vector2(Game.W / 2.0 - Stack.GW * 15, 250), Vector2(30, 20), true, t)
+
+
+func _stack_dead(g: Game, t: float) -> void:
+	var e := g.end_info
+	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.06, 0, 0.03, minf(0.82, g.st * 1.5)))
+	_center("YOU FELL", 140, 64, Art.PINK, Art.TITLE)
+	_center("FLOOR %d  ·  %s" % [int(e.get("floor", 0)) + 1, String(Stack.FLOORS[int(e.get("floor", 0))]["name"])], 170, 16, Color(1, 1, 1, 0.75))
+	_center("Kills %d   ·   Time %s   ·   Chrome %d" % [int(e.get("kills", 0)), fmt(float(e.get("time", 0.0))), (e.get("mods", []) as Array).size()], 214, 18, Color.WHITE)
+	if int(e.get("brass", 0)) > 0 and int(e.get("floor", 0)) < 3:
+		_center("Your Echo keeps %d brass on floor %d. Go and take it back." % [int(e["brass"]), int(e["floor"]) + 1], 248, 16, Color("#7fd6ff"))
+	for r in e.get("relics", []):
+		_center("Relic kept for good: " + String(Stack.RELICS[r]["name"]), 274, 15, Color(Stack.RELICS[r]["col"]))
+	_center("+%d MARKS" % int(e.get("marks", 0)), 322, 28, VIOLET, Art.TITLE)
+	if g.st > 0.8:
+		_center(g.btn("Click or press R to go back to the safehouse", "Press A to go back to the safehouse", "Press Cross to go back to the safehouse"), 380, 17, Color.WHITE)
+
+
+func _stack_end(g: Game, t: float) -> void:
+	var e := g.end_info
+	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.035, 0.03, 0.04, 0.94))
+	_center("THE STACK IS YOURS", 150, 56, VIOLET, Art.TITLE)
+	_center("Mother's penthouse, from the bottom floor up, in one run.", 180, 16, Color(1, 1, 1, 0.75))
+	_center("Score %d   ·   Kills %d   ·   Time %s   ·   Brass %d" % [int(e["score"]), int(e["kills"]), fmt(float(e["time"])), int(e["brass"])], 236, 18, Color.WHITE)
+	var names: Array = []
+	for m in e["mods"]:
+		names.append(String(Stack.MODS[m]["name"]))
+	if not names.is_empty():
+		_center("Chrome: " + ", ".join(names), 264, 14, Color(1, 1, 1, 0.6))
+	_center("+%d MARKS" % int(e["marks"]), 320, 30, GOLD, Art.TITLE)
+	if g.st > 1.2:
+		_center(g.btn("Click or press Enter to go back to the safehouse", "Press A to go back to the safehouse", "Press Cross to go back to the safehouse"), 400, 18, Color.WHITE)
+
+
+func _stack_pause(g: Game, t: float) -> void:
+	_center("PAUSED", 70, 44, Color.WHITE, Art.TITLE)
+	_center("FLOOR %d  ·  %s" % [int(g.run["floor"]) + 1, String(Stack.FLOORS[int(g.run["floor"])]["name"])], 94, 14, VIOLET)
+	_minimap(g, Vector2(60, 130), Vector2(46, 32), true, t)
+	var x := 400.0
+	var y := 130.0
+	_txt("CHROME", Vector2(x, y), 14, VIOLET)
+	y += 22.0
+	if g.run["mods"].is_empty():
+		_txt("None yet. Find a clinic or the Fence.", Vector2(x, y), 13, Color(1, 1, 1, 0.5))
+		y += 20.0
+	for m in g.run["mods"]:
+		_txt(String(Stack.MODS[m]["name"]), Vector2(x, y), 13, Color(Stack.MODS[m]["col"]))
+		_txt(String(Stack.MODS[m]["desc"]), Vector2(x + 120, y), 12, Color(1, 1, 1, 0.75))
+		y += 18.0
+	y += 14.0
+	_txt("RELICS", Vector2(x, y), 14, VIOLET)
+	y += 22.0
+	for k in Stack.RELICS:
+		var have := g.has_relic(k)
+		_txt(String(Stack.RELICS[k]["name"]) if have else "???", Vector2(x, y), 13, Color(Stack.RELICS[k]["col"]) if have else Color(1, 1, 1, 0.3))
+		if have:
+			_txt(String(Stack.RELICS[k]["desc"]), Vector2(x + 140, y), 12, Color(1, 1, 1, 0.75))
+		y += 18.0
+	_txt("S stairwell · $ fence · + clinic · R relic · C stash · K keycard · L lift · ? your echo · ! guards", Vector2(60, 312), 11, Color(1, 1, 1, 0.55))
+	_center(g.btn("Esc: resume   ·   Q: abandon the run   ·   Tab: aim assist   ·   F11: fullscreen", "Start / A: resume   ·   B: abandon the run   ·   Back: aim assist", "Options / Cross: resume   ·   Circle: abandon the run   ·   Share: aim assist"), Game.H - 40, 14, Color(1, 1, 1, 0.8))
+
+
+func _safehouse(g: Game, t: float) -> void:
+	draw_rect(Rect2(0, 0, Game.W, Game.H), Color(0.03, 0.025, 0.04, 0.93))
+	for i in 6:
+		var yy := fmod(i * 90.0 + t * 20.0, Game.H + 40.0) - 20.0
+		draw_rect(Rect2(0, yy, Game.W, 1), Color(VIOLET, 0.07))
+	_center("SAFEHOUSE", 70, 52, Color.WHITE, Art.TITLE)
+	_center("Spend marks on what you start with. Relics you find stay found.", 96, 14, Color(1, 1, 1, 0.65))
+	_center("%d MARKS" % int(g.meta["marks"]), 128, 20, VIOLET, Art.TITLE)
+	var rows := g.safe_rows()
+	for i in Stack.UPGRADES.size():
+		var u: Dictionary = Stack.UPGRADES[i]
+		var r: Rect2 = rows[i]
+		var sel := i == g.safe_sel
+		var lv := g.up_level(u["id"])
+		var costs: Array = u["cost"]
+		var maxed := lv >= costs.size()
+		var afford := not maxed and int(g.meta["marks"]) >= int(costs[lv])
+		draw_rect(r, Color(VIOLET, 0.16 if sel else 0.04))
+		draw_rect(r, Color(VIOLET, 0.9 if sel else 0.25), false, 2.0 if sel else 1.0)
+		_txt(String(u["name"]), r.position + Vector2(14, 26), 17, Color.WHITE if sel else Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_LEFT, -1, Art.TITLE)
+		_txt(String(u["desc"]), r.position + Vector2(150, 25), 13, Color(1, 1, 1, 0.8))
+		for k in costs.size():
+			draw_rect(Rect2(r.end.x - 150 + k * 12, r.position.y + 15, 8, 10), VIOLET if k < lv else Color(1, 1, 1, 0.15))
+		_txt("MAXED" if maxed else "%d" % int(costs[lv]), Vector2(r.end.x - 90, r.position.y + 26), 14, Color(1, 1, 1, 0.4) if maxed else (GOLD if afford else Color("#ff4d5e")), HORIZONTAL_ALIGNMENT_RIGHT, 76)
+	var dr: Rect2 = rows[Stack.UPGRADES.size()]
+	var dsel := g.safe_sel == Stack.UPGRADES.size()
+	draw_rect(dr, Color(Art.BULLET, 0.2 if dsel else 0.05))
+	draw_rect(dr, Color(Art.BULLET, 1.0 if dsel else 0.4), false, 2.0 if dsel else 1.0)
+	_txt("DESCEND", dr.position + Vector2(0, 31), 24, Color(Art.BULLET, (0.75 + 0.25 * sin(t * 6.0)) if dsel else 0.6), HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, Art.TITLE)
+	var ec: Dictionary = g.meta["echo"]
+	var info := "No Echo waiting." if ec.is_empty() else "Your Echo waits on floor %d with %d brass." % [int(ec["floor"]) + 1, int(ec["brass"])]
+	_center(info, dr.end.y + 30, 14, Color("#7fd6ff") if not ec.is_empty() else Color(1, 1, 1, 0.45))
+	_center(g.btn("W / S to choose · Enter or click to buy · Q to leave", "Up / down to choose · A to buy · B to leave", "Up / down to choose · Cross to buy · Circle to leave"), Game.H - 14, 12, Color(1, 1, 1, 0.5))

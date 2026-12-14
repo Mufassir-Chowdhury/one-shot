@@ -59,7 +59,7 @@ const THROW_TIME := 0.2
 
 func _ready() -> void:
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 8 | 16
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var cs := CollisionShape2D.new()
 	var shape := CircleShape2D.new()
@@ -109,7 +109,7 @@ func _physics_process(delta: float) -> void:
 		# heavy lunge: committed, straight at the target; doors give way
 		var ld := game.door_ahead(position, melee_a, r + 12.0)
 		if ld.x >= 0:
-			game.kick_door(ld, Vector2.from_angle(melee_a))
+			game.kick_door(ld, Vector2.from_angle(melee_a), true)
 		velocity = Vector2.from_angle(melee_a) * 470.0 * game.ts
 		if dt > 0.0 and Engine.get_physics_frames() % 2 == 0:
 			ghosts.append({"p": position, "a": aim, "t": 0.12})
@@ -121,6 +121,8 @@ func _physics_process(delta: float) -> void:
 		if dt > 0.0:
 			accel = accel.lerp((move_vel - mv_prev) / dt / 2600.0, minf(1.0, dt * 12.0))
 		velocity = move_vel * game.ts
+	# layer 8 laser grids: a phase dash goes straight through; 16 room seals never give
+	collision_mask = 1 | 16 | (0 if dash_t > 0.0 and game.has_relic("phase") and game.stack else 8)
 	move_and_slide()
 	dash_cd -= dt
 	inv -= dt

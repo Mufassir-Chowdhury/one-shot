@@ -15,6 +15,7 @@ var open_s := false
 var open_w := false
 var lights := false
 var door := false      # a closed door: kick it in
+var lock := ""         # "steel" shutter or "key" door: doesn't give to a plain kick
 var horiz := true      # door lies along x (blocks a north-south passage)
 var prop := ""         # furniture: crate, barrel, booth, table, desk, plant, couch
 var tb: Tris               # batches the whole tile into one draw call
@@ -139,6 +140,12 @@ func _sconce(p: Vector2) -> void:
 func _draw_door(A: Vector2, B: Vector2, C: Vector2, D: Vector2, U: Vector2) -> void:
 	var slab := Color(th["face"]).darkened(0.25)
 	var acc := Color(th["accent"])
+	if lock == "steel":
+		slab = Color("#4f555c")
+		acc = Color("#ffb000")
+	elif lock == "key":
+		slab = Color("#23262e")
+		acc = Color("#ffd23d")
 	var inset := 0.46
 	var p0: Vector2
 	var p1: Vector2
@@ -162,6 +169,17 @@ func _draw_door(A: Vector2, B: Vector2, C: Vector2, D: Vector2, U: Vector2) -> v
 	tb.draw_polyline(PackedVector2Array([p0 + U, p1 + U, q1 + U, q0 + U, p0 + U]), Color(th["edge"], 0.8), 1.0)
 	if not horiz:
 		tb.draw_line((p0 + q0) * 0.5 + U, (p1 + q1) * 0.5 + U, Color(acc, 0.8), 2.0)
+	if lock == "steel":
+		# hazard chevrons across the top of the shutter
+		for i in 5:
+			var k := (i + 0.5) / 5.0
+			var a := p0.lerp(p1, k) + U
+			var b := q0.lerp(q1, k) + U
+			tb.draw_line(a, b, Color("#111111", 0.8) if i % 2 == 0 else Color(acc, 0.9), 3.0)
+	elif lock == "key":
+		var mid := (p0 + p1 + q0 + q1) * 0.25 + U
+		tb.draw_rect(Rect2(mid - Vector2(4, 3), Vector2(8, 6)), Color("#0c0c10"))
+		tb.draw_circle(mid, 1.8, acc)
 
 
 ## Furniture: lower than walls, blocks movement and shots like cover.

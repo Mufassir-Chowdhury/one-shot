@@ -214,6 +214,9 @@ func _draw() -> void:
 		elif e.awareness > 0.03:
 			draw_arc(top + Vector2(0, -4), 7.0, -PI / 2.0, -PI / 2.0 + TAU * e.awareness, 16, Color("#ffd23d"), 3.0, true)
 
+	if g.stack:
+		_stack_fx(g, t)
+
 	# floating text
 	for p in g.pops:
 		var al: float = 1.0 - p["t"]
@@ -249,3 +252,86 @@ func _speed_lines() -> void:
 		var col := Color(1, 0.96, 0.9, 0.7 * (1.0 - k)) if i % 3 else Color(0.9, 0.08, 0.15, 0.6 * (1.0 - k))
 		tb.draw_colored_polygon(PackedVector2Array([c + u * r0 - n * w, c + u * r0 + n * w, c + u * r1]), col)
 	tb.commit(self)
+
+
+## The Stack: red seals over the ways out, violet laser grids, and the
+## pedestals with what's on offer floating over them.
+func _stack_fx(g: Game, t: float) -> void:
+	for s in g.seals:
+		_barrier(g, s["p"], Color("#ff2442"), t, 0.75)
+	for cell in g.lasers:
+		var cp := Vector2(cell.x * Game.T + Game.T / 2.0, cell.y * Game.T + Game.T / 2.0)
+		_barrier(g, cp, Color("#c86bff"), t, 0.9)
+	for pd in g.pedestals:
+		var col := g.pedestal_col(pd)
+		var base := g.iso(pd["p"])
+		var top := base - Vector2(0, 30.0 + 3.0 * sin(t * 2.5 + pd["p"].x))
+		Art.glow_line(self, base, top + Vector2(0, 8), Color(col, 0.25), 3.0)
+		match pd["kind"]:
+			"key":
+				draw_rect(Rect2(top - Vector2(9, 6), Vector2(18, 12)), Color("#1a1a20"))
+				draw_rect(Rect2(top - Vector2(9, 6), Vector2(18, 12)), col, false, 1.5)
+				draw_rect(Rect2(top + Vector2(-6, -2), Vector2(6, 4)), col)
+			"brass":
+				for i in 3:
+					draw_circle(top + Vector2(-6 + i * 6, 2 - i * 2), 4.0, Color("#e8c25a").darkened(i * 0.12))
+					draw_arc(top + Vector2(-6 + i * 6, 2 - i * 2), 4.0, 0, TAU, 12, Color("#5a4410"), 1.0)
+			"relic":
+				var r := 9.0 + sin(t * 4.0)
+				draw_colored_polygon(PackedVector2Array([top + Vector2(0, -r), top + Vector2(r * 0.75, 0), top + Vector2(0, r), top + Vector2(-r * 0.75, 0)]), col)
+				draw_arc(top, 15.0 + 2.0 * sin(t * 3.0), 0, TAU, 24, Color(col, 0.5), 1.5, true)
+			_:
+				# a chrome chip
+				draw_colored_polygon(PackedVector2Array([top + Vector2(-8, -5), top + Vector2(8, -5), top + Vector2(10, 0), top + Vector2(8, 5), top + Vector2(-8, 5), top + Vector2(-10, 0)]), Color("#16161c"))
+				draw_polyline(PackedVector2Array([top + Vector2(-8, -5), top + Vector2(8, -5), top + Vector2(10, 0), top + Vector2(8, 5), top + Vector2(-8, 5), top + Vector2(-10, 0), top + Vector2(-8, -5)]), col, 1.5)
+				draw_rect(Rect2(top - Vector2(3, 2), Vector2(6, 4)), col)
+		var near: bool = g.player and g.player.position.distance_to(pd["p"]) < 70.0
+		var name := g.pedestal_name(pd)
+		_text(top - Vector2(0, 16), name, col if near else Color(col, 0.7), 12)
+		var price := int(pd["price"])
+		if price > 0:
+			var ok: bool = price <= int(g.run["brass"])
+			_text(top - Vector2(0, 2) + Vector2(0, 50), "%d BRASS" % price, Color("#e8c25a") if ok else Color("#ff4d5e"), 11)
+		elif pd["kind"] == "mod" and pd.get("group", false):
+			_text(top + Vector2(0, 48), "FREE · TAKE ONE", Color(1, 1, 1, 0.6), 10)
+		if near:
+			var desc := ""
+			if pd["kind"] == "mod":
+				desc = Stack.MODS[pd["id"]]["desc"]
+			elif pd["kind"] == "relic":
+				desc = Stack.RELICS[pd["id"]]["desc"]
+			if desc != "":
+				_text(base + Vector2(0, 30), desc, Color(1, 1, 1, 0.85), 11, 300.0)
+		var h := float(pd.get("hold", 0.0))
+		if h > 0.0:
+			draw_arc(top, 16.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(h / 0.7, 0.0, 1.0), 24, Color.WHITE, 3.0, true)
+
+
+func _barrier(g: Game, p: Vector2, col: Color, t: float, al: float) -> void:
+	# beams run across the opening: along x on the north and south walls, along y on the sides
+	var cell := g.cell_of(p)
+	var along := Vector2(1, 0) if cell.y == 0 or cell.y == Game.ROWS - 1 else Vector2(0, 1)
+	var hgt := 26.0
+	if along.y != 0.0:
+		# a side wall's barrier is seen edge-on: draw it as a lit slab
+		var b0 := g.iso(p - along * 15.0)
+		var b1 := g.iso(p + along * 15.0)
+		var fl0 := 0.7 + 0.3 * sin(t * 11.0 + p.y)
+		draw_colored_polygon(PackedVector2Array([b0 + Vector2(-5, -hgt), b0 + Vector2(5, -hgt), b1 + Vector2(5, 0), b1 + Vector2(-5, 0)]), Color(col, 0.22 * al))
+		for k in 4:
+			var y0 := b0.y + (b1.y - b0.y) * (k + 0.5) / 4.0
+			Art.glow_line(self, Vector2(b0.x, y0), Vector2(b0.x, y0 - hgt), Color(col, al * fl0), 1.2)
+	for i in 4:
+		var a := g.iso(p + along * (-12.0 + i * 8.0))
+		var fl := 0.6 + 0.4 * sin(t * 13.0 + i * 1.7 + p.x)
+		Art.glow_line(self, a, a - Vector2(0, hgt), Color(col, al * fl), 1.2)
+	var a0 := g.iso(p - along * 15.0)
+	var a1 := g.iso(p + along * 15.0)
+	for k in 3:
+		var y := fmod(t * 30.0 + k * hgt / 3.0, hgt)
+		draw_line(a0 - Vector2(0, y), a1 - Vector2(0, y), Color(col, 0.35 * al), 1.0, true)
+
+
+func _text(at: Vector2, s: String, c: Color, size: int, w := 200.0) -> void:
+	draw_string_outline(Art.FONT, at - Vector2(w / 2.0, 0), s, HORIZONTAL_ALIGNMENT_CENTER, w, size, 4, Color(0, 0, 0, 0.85))
+	draw_string(Art.FONT, at - Vector2(w / 2.0, 0), s, HORIZONTAL_ALIGNMENT_CENTER, w, size, c)

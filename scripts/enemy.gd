@@ -55,6 +55,7 @@ var react := 0.0
 var aim_t := 0.0
 var cd := 0.8
 var hp := 1
+var echo := false          # the Stack: your own ghost from the last run, holding your brass
 var windup := 0.0          # brute: roaring before a charge
 var charging := 0.0        # brute: time left in the charge
 var charge_dir := Vector2.RIGHT
@@ -83,7 +84,7 @@ func _ready() -> void:
 	hear_mult = info["hear"]
 	col = Color(info["col"])
 	collision_layer = 4
-	collision_mask = 1 | 4
+	collision_mask = 1 | 4 | 8 | 16
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var cs := CollisionShape2D.new()
 	var shape := CircleShape2D.new()
@@ -578,4 +579,9 @@ func draw_view(ci: CanvasItem) -> void:
 		o["stun"] = stun
 	if flinch > 0.0:
 		o["recoil"] = game.iso_t.basis_xform(flinch_dir) * (flinch / 0.3)
+	if echo:
+		ci.modulate = Color(0.55, 0.95, 1.0, 0.78 + 0.1 * sin(Time.get_ticks_msec() / 160.0))
+		o["trim"] = Color("#7fd6ff")
+		Art.figure(ci, dir, walk, "p", o)
+		return
 	Art.figure(ci, dir, walk, kind, o)
