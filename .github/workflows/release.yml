@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v0.1.0, or run this from the Actions tab with a version,
-# and it builds Windows and Linux, runs the smoke test, and publishes a
+# and it builds Windows, Linux and macOS, runs the smoke test, and publishes a
 # GitHub release with both downloads attached. Run by hand, it tags the
 # commit it was started on.
 on:
@@ -37,6 +37,7 @@ jobs:
           mkdir -p "$dest"
           unzip -qj "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
             'templates/linux_release.x86_64' 'templates/windows_release_x86_64.exe' \
+            'templates/macos.zip' \
             'templates/version.txt' -d "$dest"
           rm -f ./*.zip ./*.tpz
 
@@ -49,9 +50,11 @@ jobs:
       - name: Export and package
         run: |
           tag="${{ github.event.inputs.tag || github.ref_name }}"
-          mkdir -p build/linux/OneShot build/windows/OneShot dist
+          mkdir -p build/linux/OneShot build/windows/OneShot build/macos dist
           godot --headless --export-release "Linux" build/linux/OneShot/one-shot.x86_64
           godot --headless --export-release "Windows" build/windows/OneShot/one-shot.exe
+          # universal (Apple Silicon + Intel) .app, ad-hoc signed, zipped by Godot
+          godot --headless --export-release "macOS" "dist/OneShot-${tag}-macos-universal.zip"
           chmod +x build/linux/OneShot/one-shot.x86_64
           cp README.md build/linux/OneShot/ && cp README.md build/windows/OneShot/
           (cd build/windows && zip -qr "../../dist/OneShot-${tag}-windows-x86_64.zip" OneShot)
@@ -67,6 +70,7 @@ jobs:
           [ -f "$notes" ] || notes=/dev/null
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
+            [ "$notes" = /dev/null ] || gh release edit "$tag" --notes-file "$notes"
           else
             gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "One Shot ${tag}" --notes-file "$notes"
           fi
