@@ -70,4 +70,6 @@ func _physics_process(delta: float) -> void:
 func _draw() -> void:
 	if fall >= 0.0 and fall < FALL:
 		return
-	Art.corpse(self, Vector2.ZERO, a, kind, style)
+	var tb := Tris.new()
+	Art.corpse(tb, Vector2.ZERO, a, kind, style)
+	tb.commit(self)

@@ -1018,6 +1018,11 @@ func _update_lights(delta: float) -> void:
 func flash_light(p: Vector2, col: Color, radius: float, energy: float, life: float) -> void:
 	if not world:
 		return
+	# a chain of kills can fire dozens of these at once; every live light is
+	# shaded on every pixel it covers, so keep only the newest few
+	if flash_lights.size() >= 4:
+		var old: Array = flash_lights.pop_front()
+		old[0].queue_free()
 	var l := add_light(p, col, radius, energy, false)
 	flash_lights.append([l, 0.0, life, energy])
 

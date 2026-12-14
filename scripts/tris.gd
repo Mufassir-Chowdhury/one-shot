@@ -11,6 +11,7 @@ var cols := PackedColorArray()
 var idx := PackedInt32Array()
 var xf := Transform2D.IDENTITY
 var has_xf := false
+var cache_idx := true   # off for meshes that only ever grow (decals)
 
 
 func draw_set_transform(p: Vector2, rot := 0.0, s := Vector2.ONE) -> void:
@@ -66,12 +67,12 @@ func fan(p: PackedVector2Array, c: Color) -> void:
 	# index lists for a fan of n starting at vertex b are the same every
 	# frame for the same figure, so they are built once and reused
 	var key := n * 1048576 + b
-	var t: PackedInt32Array = _fan_at.get(key, PackedInt32Array())
+	var t: PackedInt32Array = _fan_at.get(key, PackedInt32Array()) if cache_idx else PackedInt32Array()
 	if t.is_empty():
 		t = _fan_idx(n).duplicate()
 		for i in t.size():
 			t[i] += b
-		if _fan_at.size() < 60000:
+		if cache_idx and _fan_at.size() < 60000:
 			_fan_at[key] = t
 	idx.append_array(t)
 

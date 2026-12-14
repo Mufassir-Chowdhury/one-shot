@@ -2,16 +2,23 @@ class_name Decals
 extends Node2D
 ## Blood that stays on the floor for the rest of the room.
 
-var marks: Array = []
-var parts: Array = []      # severed pieces that came to rest: [pos, part, kind, rot]
+## Everything that ever landed, kept as one growing triangle mesh: a new
+## splat is appended once instead of the whole floor of blood being redrawn,
+## and it all goes to the GPU as a single draw call however much piles up.
+var mesh := Tris.new()
+const SOFT_CAP := 30000
 
 
 func _ready() -> void:
 	z_index = 1
+	mesh.cache_idx = false
 
 
 func add(p: Vector2, rad: float, c: Color) -> void:
-	marks.append([p, rad, c])
+	# a floor already soaked doesn't need every new droplet
+	if mesh.pts.size() > SOFT_CAP and rad < 3.5 and randf() < 0.8:
+		return
+	mesh.fan(Tris.ellipse(p, rad, rad, clampi(int(rad * 1.5), 6, 18)), c)
 	queue_redraw()
 
 
@@ -32,14 +39,12 @@ func splat_small(p: Vector2) -> void:
 
 func add_part(b: Dictionary) -> void:
 	add(b["p"], randf_range(5.0, 8.0), Color("#7a0b26"))
-	parts.append([b["p"], b["part"], b["kind"], b["rot"]])
+	mesh.draw_set_transform(b["p"], b["rot"])
+	Art.part(mesh, b["part"], b["kind"])
+	mesh.draw_set_transform(Vector2.ZERO)
 	queue_redraw()
 
 
 func _draw() -> void:
-	for m in marks:
-		draw_circle(m[0], m[1], m[2])
-	for pt in parts:
-		draw_set_transform(pt[0], pt[3], Vector2.ONE)
-		Art.part(self, pt[1], pt[2])
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not mesh.idx.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), mesh.idx, mesh.pts, mesh.cols)

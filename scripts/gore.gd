@@ -5,6 +5,7 @@ extends Node2D
 ## settle onto the floor as decals.
 
 const GRAV := 900.0
+const MAX_BITS := 500
 
 var game: Game
 var bits: Array = []        # {part, kind, p, v, z, vz, rot, spin, bounced}
@@ -17,6 +18,10 @@ func _ready() -> void:
 
 ## A body part flung from p. part: head, torso, legs, arm, chunk, drop.
 func fling(p: Vector2, v: Vector2, z: float, vz: float, part: String, kind: String) -> void:
+	# a fast chain under slow-motion can stack thousands of droplets in the
+	# air; past this many, extra spray isn't visible anyway
+	if part == "drop" and bits.size() >= MAX_BITS:
+		return
 	bits.append({"part": part, "kind": kind, "p": p, "v": v, "z": z, "vz": vz,
 		"rot": randf() * TAU, "spin": randf_range(-14.0, 14.0), "bounced": false})
 
@@ -88,14 +93,16 @@ func _physics_process(delta: float) -> void:
 
 
 func _draw() -> void:
+	var tb := Tris.new()
 	for b in bits:
 		var s: Vector2 = game.iso(b["p"]) - Vector2(0, b["z"])
 		if b["part"] == "drop":
 			var v: Vector2 = game.iso_t.basis_xform(b["v"]) * 0.02 - Vector2(0, b["vz"] * 0.02)
-			draw_line(s, s - v, Art.BLOOD, 2.2, true)
+			tb.draw_line(s, s - v, Art.BLOOD, 2.2)
 			continue
 		# shadow on the floor beneath the piece
-		Art.ellipse(self, game.iso(b["p"]), 5.0 if b["part"] != "casing" else 2.0, 2.0 if b["part"] != "casing" else 1.0, Color(0, 0, 0, 0.35))
-		draw_set_transform(s, b["rot"], Vector2.ONE)
-		Art.part(self, b["part"], b["kind"])
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		Art.ellipse(tb, game.iso(b["p"]), 5.0 if b["part"] != "casing" else 2.0, 2.0 if b["part"] != "casing" else 1.0, Color(0, 0, 0, 0.35))
+		tb.draw_set_transform(s, b["rot"], Vector2.ONE)
+		Art.part(tb, b["part"], b["kind"])
+		tb.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	tb.commit(self)

@@ -80,7 +80,7 @@ static func hound(ci: CanvasItem, dir: Vector2, walk: float, o := {}) -> void:
 ## Corpse lying on the floor, drawn in world space inside the floor layer,
 ## seen from above. Head points along +x (the way the body was thrown).
 ## style: "" whole, "headless", "legs" (cut in half), "pulp" (head crushed).
-static func corpse(ci: CanvasItem, pos: Vector2, a: float, kind: String, style := "") -> void:
+static func corpse(ci, pos: Vector2, a: float, kind: String, style := "") -> void:
 	var s := 1.6 if kind == "B" else (1.3 if kind == "b" else 1.0)
 	ci.draw_set_transform(pos, a, Vector2(s, s))
 	var st: Dictionary = Rig.style(kind)
@@ -149,7 +149,7 @@ static func corpse(ci: CanvasItem, pos: Vector2, a: float, kind: String, style :
 
 
 ## A head seen from above, face toward +x, with the kind's hair or headgear.
-static func _flat_head(ci: CanvasItem, c: Vector2, kind: String, skin: Color, hair: Color) -> void:
+static func _flat_head(ci, c: Vector2, kind: String, skin: Color, hair: Color) -> void:
 	Rig.flat_ball(ci, c, 4.0, 3.7, skin)
 	match kind:
 		"p", "B":
@@ -171,7 +171,7 @@ static func _flat_head(ci: CanvasItem, c: Vector2, kind: String, skin: Color, ha
 
 
 ## A severed piece, centred on the origin (used in the air and on the floor).
-static func part(ci: CanvasItem, what: String, kind: String) -> void:
+static func part(ci, what: String, kind: String) -> void:
 	var st: Dictionary = Rig.style(kind) if kind != "" else Rig.style("g")
 	var coat := Color(st["coat"])
 	var pants := Color(st["pants"])

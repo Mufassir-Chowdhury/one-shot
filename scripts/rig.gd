@@ -817,14 +817,14 @@ func _dog(dir: Vector2, walk: float, o: Dictionary) -> void:
 
 ## Flat (top-view) helpers for corpses and severed parts: shaded capsules
 ## and balls drawn straight onto a canvas, no depth sort.
-static func flat_limb(ci2: CanvasItem, A: Vector2, B: Vector2, r0: float, r1: float, col: Color) -> void:
+static func flat_limb(ci2, A: Vector2, B: Vector2, r0: float, r1: float, col: Color) -> void:
 	ci2.draw_colored_polygon(capsule_pts(A, B, r0 + 0.8, r1 + 0.8), INK)
 	ci2.draw_colored_polygon(capsule_pts(A, B, r0, r1), col)
 	var n := (B - A).orthogonal().normalized() if (B - A).length() > 0.01 else Vector2.RIGHT
 	ci2.draw_line(A - n * r0 * 0.5, B - n * r1 * 0.5, Color(col.darkened(0.35), 0.7), (r0 + r1) * 0.45, true)
 
 
-static func flat_ball(ci2: CanvasItem, C: Vector2, rx: float, ry: float, col: Color) -> void:
+static func flat_ball(ci2, C: Vector2, rx: float, ry: float, col: Color) -> void:
 	ci2.draw_colored_polygon(ellipse_pts(C, rx + 0.8, ry + 0.8), INK)
 	ci2.draw_colored_polygon(ellipse_pts(C, rx, ry), col.darkened(0.3))
 	ci2.draw_colored_polygon(ellipse_pts(C + Vector2(-0.18 * rx, -0.18 * ry), rx * 0.82, ry * 0.82), col)
