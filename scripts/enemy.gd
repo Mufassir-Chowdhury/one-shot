@@ -567,6 +567,10 @@ func draw_view(ci: CanvasItem) -> void:
 	if kind == "a" and st == St.CHASE and not game.alarm:
 		o["move"] = Vector2.ZERO if press_t > 0.0 else o.get("move", Vector2.ZERO)
 	o["scale"] = 1.6 if kind == "B" else (1.3 if kind == "b" else 1.0)
+	if kind == "b" and windup > 0.0:
+		o["roar"] = true
+	if kind == "a" and press_t > 0.0:
+		o["reach"] = true
 	if kind == "b" and (windup > 0.0 or charging > 0.0):
 		o["trim"] = Color("#ff2442") if fmod(Time.get_ticks_msec() / 70.0, 2.0) < 1.0 else Color.WHITE
 	o["move"] = game.iso_t.basis_xform(velocity / maxf(game.ts, 0.05)) / maxf(sp, 1.0)

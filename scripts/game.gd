@@ -1513,6 +1513,7 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	bodies_node.add_child(b)
 	bodies.append(b)
 	_finisher(e, b, dir, style)
+	b.begin_fall()
 	if e.kind == "g":
 		spawn_item("bat", free_near(e.position, 6.0, 26.0))
 	if e.kind == "a" and e.st == Enemy.St.CHASE and not alarm and not panels.is_empty():
