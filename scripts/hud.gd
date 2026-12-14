@@ -38,6 +38,12 @@ func _draw() -> void:
 		_cross(g)
 	if g.flash > 0.0:
 		draw_rect(Rect2(0, 0, Game.W, Game.H), Color(1, 0.16, 0.31, g.flash * 0.35))
+	var kc := g.killcam()
+	if kc > 0.0 and g.state == Game.S.PLAY:
+		# kill-cam letterbox
+		var bh := 34.0 * kc
+		draw_rect(Rect2(0, 0, Game.W, bh), Color(0, 0, 0, 0.92))
+		draw_rect(Rect2(0, Game.H - bh, Game.W, bh), Color(0, 0, 0, 0.92))
 	match g.state:
 		Game.S.TITLE:
 			_title(g, t)
@@ -208,9 +214,23 @@ func _combo(g: Game, t: float) -> void:
 	var y := 92.0
 	var jit := Vector2(randf_range(-1, 1), randf_range(-1, 1)) * tr * 0.6
 	var size := 34 + tr * 5
-	_txt("x%d" % g.combo, Vector2(0, y) + jit, size, col, HORIZONTAL_ALIGNMENT_RIGHT, x, Art.TITLE)
+	# the number slams in: big, tilted, then settles; the old count is
+	# knocked off upward behind it
+	var pk := g.combo_punch
+	var slam := 1.0 + 0.7 * pk * pk
+	var anchor := Vector2(x - 4.0, y - size * 0.35)
+	if pk > 0.0 and g.combo_prev >= 2:
+		var gp := anchor + Vector2(-10.0 * (1.0 - pk), -26.0 * (1.0 - pk))
+		draw_set_transform(gp, -0.25 * (1.0 - pk), Vector2.ONE * (1.0 + 0.3 * (1.0 - pk)))
+		_txt("x%d" % g.combo_prev, Vector2(-x, size * 0.35), size, Color(col, 0.45 * pk), HORIZONTAL_ALIGNMENT_RIGHT, x, Art.TITLE)
+	draw_set_transform(anchor + jit, -0.12 * pk, Vector2.ONE * slam)
+	_txt("x%d" % g.combo, Vector2(-x, size * 0.35), size, col.lerp(Color.WHITE, pk * 0.6), HORIZONTAL_ALIGNMENT_RIGHT, x, Art.TITLE)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var name: String = Game.TIERS[tr - 1]["name"] if tr > 0 else "CHAIN"
-	_txt(name, Vector2(0, y + 20), 14, col, HORIZONTAL_ALIGNMENT_RIGHT, x)
+	# tier name sweeps in from the right with a hard underline
+	var sweep := ease(1.0 - pk, 0.3)
+	_txt(name, Vector2(-36.0 * (1.0 - sweep), y + 20), 14, Color(col, sweep), HORIZONTAL_ALIGNMENT_RIGHT, x)
+	draw_rect(Rect2(x - 90.0 * sweep, y + 23, 90.0 * sweep, 2), Color(col, 0.8))
 	var k := clampf(g.combo_t / Game.COMBO_WINDOW, 0.0, 1.0)
 	var w := 130.0
 	draw_rect(Rect2(x - w, y + 28, w, 5), Color(0, 0, 0, 0.6))

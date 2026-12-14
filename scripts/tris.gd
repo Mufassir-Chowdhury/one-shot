@@ -193,3 +193,12 @@ func commit(ci: CanvasItem) -> void:
 	pts = PackedVector2Array()
 	cols = PackedColorArray()
 	idx = PackedInt32Array()
+
+
+## Raw triangles with per-vertex colours (smears, gradients).
+func add_mesh(p: PackedVector2Array, cl: PackedColorArray, t: PackedInt32Array) -> void:
+	var b := pts.size()
+	pts.append_array(xf * p if has_xf else p)
+	cols.append_array(cl)
+	for i in t:
+		idx.append(b + i)

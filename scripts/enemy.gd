@@ -468,7 +468,7 @@ func _charge(dt: float, d: float) -> void:
 		return
 	velocity = charge_dir * CHARGE_SPEED * game.ts
 	move_and_slide()
-	walk += CHARGE_SPEED * dt * 0.09
+	walk += CHARGE_SPEED * dt * Rig.gait_rate(1.0)
 	if Engine.get_physics_frames() % 5 == 0:
 		game.dust(position, -charge_dir, 3)
 	a = charge_dir.angle()
@@ -529,7 +529,7 @@ func _go(target: Vector2, spd: float, dt: float, face := true) -> bool:
 			game.guard_open_door(dc, dir)
 	velocity = dir * spd * game.ts
 	move_and_slide()
-	walk += spd * dt * 0.09
+	walk += spd * dt * Rig.gait_rate(spd / maxf(sp, 1.0))
 	if face:
 		a = rotate_toward(a, dir.angle(), 10.0 * dt)
 	return false

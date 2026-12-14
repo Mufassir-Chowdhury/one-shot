@@ -7,6 +7,7 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform float aberration = 0.0;
 uniform float bloom = 0.45;
 uniform float hue_kick = 0.0;
+uniform float impact = 0.0;
 uniform float saturation = 1.0;
 uniform float grain = 0.045;
 uniform vec3 tint = vec3(1.0, 1.0, 1.0);
@@ -35,6 +36,13 @@ void fragment() {
 	col = col * (1.0 + col * 0.08) / (1.0 + col * 0.12);
 	col *= tint;
 	col = mix(col, col.gbr, hue_kick);
+	// impact frame: the picture collapses to ink, bone and blood for a beat
+	if (impact > 0.5) {
+		float li = dot(col, vec3(0.299, 0.587, 0.114));
+		vec3 duo = mix(vec3(0.025, 0.01, 0.02), vec3(1.0, 0.95, 0.88), smoothstep(0.6, 0.72, li));
+		float red = smoothstep(0.18, 0.35, col.r - max(col.g, col.b) * 1.3);
+		col = mix(duo, vec3(0.85, 0.03, 0.08), red);
+	}
 	float vig = smoothstep(1.0, 0.32, length(d * vec2(1.0, 1.2)));
 	col *= mix(0.6, 1.0, vig);
 	col += (hash(FRAGCOORD.xy + fract(TIME) * 97.0) - 0.5) * grain;

@@ -44,9 +44,11 @@ func _physics_process(delta: float) -> void:
 		return
 	for f in fountains:
 		f["t"] -= dt
-		var n: Node2D = f["node"]
+		var n = f["node"]
 		if is_instance_valid(n):
 			f["p"] = n.position
+			if n.has_method("stump_h"):
+				f["h"] = n.stump_h()
 		f["rate"] += dt * 70.0 * clampf(f["t"] * 2.0, 0.2, 1.0)
 		while f["rate"] >= 1.0:
 			f["rate"] -= 1.0

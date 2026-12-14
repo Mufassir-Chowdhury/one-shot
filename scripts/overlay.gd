@@ -23,6 +23,7 @@ func _label_at(p: Vector2, s: String, c: Color) -> void:
 
 
 func _draw() -> void:
+	_speed_lines()
 	var g := game
 	var t := Time.get_ticks_msec() / 1000.0
 
@@ -109,27 +110,45 @@ func _draw() -> void:
 			draw_set_transform(g.iso(gh["p"]), 0.0, Vector2.ONE)
 			Art.figure(self, g.iso_dir(gh["a"]), 0.0, "p", {"alpha": al * 0.6, "body": Color(Art.CYAN, 0.5), "trim": Art.PINK, "ghost": true})
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		if pl.alive and pl.melee_t >= 0.0:
-			# steel smear at chest height: wide for the string, full circle
-			# for the spin, a thick short crescent for the heavy
+		if pl.alive and pl.melee_t >= 0.0 and pl.swing != "heavy":
+			# the cut through the air: a tapered crescent, swept fast, with a hot
+			# leading edge and a tail that thins and fades behind it
 			var k := clampf(pl.melee_t / pl.swing_time(), 0.0, 1.0)
 			var arc := pl.swing_arc()
-			var reach := pl.swing_range() + 8.0
+			var reach := pl.swing_range() + 6.0
 			var back := pl.swing == "back"
-			var a0 := pl.melee_a + (arc if back else -arc)
-			var span := arc * 2.0 * minf(1.0, k * 1.6) * (-1.0 if back else 1.0)
-			var al := 1.0 - k * 0.8
-			var thick := 1.0 if pl.swing != "heavy" else 2.2
+			var sgn := -1.0 if back else 1.0
+			var a0 := pl.melee_a - arc * sgn
+			var head := ease(minf(1.0, k * 1.7), 0.35)          # leading edge, 0..1 of the arc
+			var tail := ease(clampf((k - 0.25) * 1.6, 0.0, 1.0), 0.6)
+			if pl.swing == "spin":
+				a0 = pl.melee_a
+				arc = PI
+			var fade := 1.0 - smoothstep(0.55, 1.0, k)
 			var acc := Color(g.theme.get("accent", "#e8412c"))
-			for layer in 3:
-				var pts := PackedVector2Array()
-				var rr := reach - layer * 5.0
-				for i in 17:
-					var ang := a0 + span * i / 16.0
-					pts.append(g.iso(pl.position + Vector2.from_angle(ang) * rr) - Vector2(0, 16))
-				var cols := [Color(acc, 0.18 * al), Color(0.85, 0.88, 0.92, 0.45 * al), Color(1, 1, 1, 0.9 * al)]
-				var ws := [10.0, 5.0, 1.6]
-				draw_polyline(pts, cols[layer], ws[layer] * thick, true)
+			var n := 22
+			var outer := PackedVector2Array()
+			var inner := PackedVector2Array()
+			var co := PackedColorArray()
+			var cin := PackedColorArray()
+			for i in n + 1:
+				var q := lerpf(tail, head, float(i) / n)
+				var ang := a0 + arc * 2.0 * q * sgn
+				var w := 13.0 * sin(PI * float(i) / n * 0.5 + 0.05) * fade
+				var u := Vector2.from_angle(ang)
+				outer.append(g.iso(pl.position + u * reach) - Vector2(0, 17))
+				inner.append(g.iso(pl.position + u * (reach - w)) - Vector2(0, 17 + w * 0.15))
+				var lead := float(i) / n
+				co.append(Color(1, 0.97, 0.92, (0.15 + 0.8 * lead * lead) * fade))
+				cin.append(Color(acc, 0.0))
+			var poly := PackedVector2Array(outer)
+			var cols := PackedColorArray(co)
+			for i in range(n, -1, -1):
+				poly.append(inner[i])
+				cols.append(cin[i])
+			if poly.size() >= 3 and Geometry2D.triangulate_polygon(poly).size() > 0:
+				draw_polygon(poly, cols)
+			draw_polyline(outer, Color(1, 1, 1, 0.55 * fade), 1.2, true)
 		# muzzle flashes: a hot four-point star at gun height
 		for m in g.muzzles:
 			var mp: Vector2 = g.iso(m["p"]) - Vector2(0, GUN_H)
@@ -149,10 +168,22 @@ func _draw() -> void:
 			draw_arc(c0, 26.0 - 8.0 * ch, -PI / 2.0, -PI / 2.0 + TAU * ch, 32, col, 2.0 if not full else 3.0, true)
 		if pl.alive:
 			var ps := g.iso(pl.position)
-			# x-ray outline so you never lose yourself behind a wall
-			draw_set_transform(ps, 0.0, Vector2.ONE)
-			Art.figure(self, g.iso_dir(pl.aim), pl.walk, "p", {"alpha": 0.22, "ghost": true, "gun": true})
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			# x-ray outline so you never lose yourself behind a wall; only drawn
+			# when a wall block actually stands in front of the player
+			var cl := g.cell_of(pl.position)
+			var hidden := false
+			for dc in [-1, 0, 1]:
+				var q := Vector2i(cl.x + dc, cl.y + 1)
+				if q.y < Game.ROWS and q.x >= 0 and q.x < Game.COLS and g.grid[q.y][q.x] == 1:
+					hidden = true
+			if hidden:
+				var v := pl.view()
+				var xo: Dictionary = v[1].duplicate()
+				xo["alpha"] = 0.22
+				xo["ghost"] = true
+				draw_set_transform(ps, 0.0, Vector2.ONE)
+				Art.figure(self, v[0], pl.walk, "p", xo)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			# arrow toward the dropped bullet
 			var b := g.bullet
 			if not pl.has and b and not b.flying and pl.position.distance_to(b.position) > 60.0:
@@ -195,3 +226,26 @@ func _draw() -> void:
 func _mark(s: String, at: Vector2, c: Color) -> void:
 	draw_string_outline(Art.FONT, at + Vector2(-10, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 20, 22, 6, Color(0, 0, 0, 0.9))
 	draw_string(Art.FONT, at + Vector2(-10, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 20, 22, c)
+
+
+## Manga-style speed lines bursting out from a kill: thin wedges that shoot
+## outward and thin away, the punctuation on a hard hit.
+func _speed_lines() -> void:
+	var g := game
+	if g.lines_t <= 0.0:
+		return
+	var k := 1.0 - g.lines_t / 0.28
+	var c := g.iso(g.lines_p) - Vector2(0, 16)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(g.lines_p.x * 7.0 + g.lines_p.y * 13.0)
+	var tb := Tris.new()
+	for i in 26:
+		var ang := TAU * i / 26.0 + rng.randf_range(-0.1, 0.1)
+		var u := Vector2.from_angle(ang)
+		var r0 := lerpf(22.0, 70.0, ease(k, 0.4)) + rng.randf_range(0.0, 18.0)
+		var r1 := r0 + rng.randf_range(40.0, 120.0) * (1.0 - k * 0.6)
+		var w := rng.randf_range(1.0, 3.2) * (1.0 - k)
+		var n := u.orthogonal()
+		var col := Color(1, 0.96, 0.9, 0.7 * (1.0 - k)) if i % 3 else Color(0.9, 0.08, 0.15, 0.6 * (1.0 - k))
+		tb.draw_colored_polygon(PackedVector2Array([c + u * r0 - n * w, c + u * r0 + n * w, c + u * r1]), col)
+	tb.commit(self)

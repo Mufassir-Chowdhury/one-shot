@@ -63,6 +63,14 @@ var fx: Node2D
 var overlay: Overlay
 var gore: Gore
 var zoom_kick := 0.0
+var focus_p := Vector2.ZERO     # kill-cam: where the camera leans in
+var focus_t := 0.0              # time left on the kill-cam
+var focus_len := 0.0
+var impact := 0.0               # impact frame: a few frames of hard duotone
+var lines_p := Vector2.ZERO     # radial speed lines out from a kill
+var lines_t := 0.0
+var combo_punch := 0.0          # HUD counter slam
+var combo_prev := 0
 var look := Vector2.ZERO        # camera look-ahead, screen pixels
 var muzzles: Array = []         # {p, a, t, s}: flashes drawn by the overlay
 var floor_layer: Node2D
@@ -302,14 +310,20 @@ func _process(delta: float) -> void:
 	if player and is_instance_valid(player) and player.alive and state == S.PLAY:
 		look_to = iso_dir(player.aim) * 14.0 + iso_t.basis_xform(player.move_vel) * 0.03
 	look = look.lerp(look_to, minf(1.0, delta * 3.0))
-	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6 + look
+	focus_t = maxf(0.0, focus_t - delta)
+	impact = maxf(0.0, impact - delta)
+	lines_t = maxf(0.0, lines_t - delta)
+	combo_punch = maxf(0.0, combo_punch - delta * 4.0)
+	var fw := killcam()
+	var to_focus := (iso(focus_p) - Vector2(W / 2.0, H / 2.0)) * 0.35 * fw
+	cam.offset = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)) * 0.6 + look + to_focus
 	for m in muzzles:
 		m["t"] -= delta
 	muzzles = muzzles.filter(func(m): return m["t"] > 0.0)
 	zoom_kick = maxf(0.0, zoom_kick - delta * 0.5)
 	if world:
 		_update_lights(delta)
-	cam.zoom = Vector2.ONE * (1.0 + zoom_kick)
+	cam.zoom = Vector2.ONE * (1.0 + zoom_kick + 0.16 * fw)
 	for p in pops:
 		p["t"] += delta
 	pops = pops.filter(func(p): return p["t"] < 1.0)
@@ -324,6 +338,7 @@ func _process(delta: float) -> void:
 	var tr := tier()
 	post.set_shader_parameter("aberration", shake * 0.3 + flash * 3.0 + tr * 0.25 + (announce_t * 4.0 if announce_t > 0.0 else 0.0))
 	post.set_shader_parameter("hue_kick", 0.12 * announce_t if tr >= 4 else 0.0)
+	post.set_shader_parameter("impact", 1.0 if impact > 0.0 else 0.0)
 	Sfx.set_intensity(clampf((tr - 2) / 3.0, 0.0, 1.0) if state == S.PLAY else 0.0)
 
 	_handle_menu_input()
@@ -1472,9 +1487,32 @@ func perk(tier_name: String) -> bool:
 
 ## Every kill goes through here: grows the chain, multiplies the points,
 ## and fires the effects of the tier you're on.
+## 0..1 strength of the kill-cam: eases in fast, holds, eases out.
+func killcam() -> float:
+	if focus_t <= 0.0 or focus_len <= 0.0:
+		return 0.0
+	var u := 1.0 - focus_t / focus_len
+	return smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.6, 1.0, u))
+
+
+## Presentation for a kill that lands hard: camera leans in, speed lines,
+## and (for finishers) a two-frame impact flash.
+func kill_beat(pos: Vector2, strength: float, hard: bool) -> void:
+	if strength > 0.0:
+		focus_p = pos
+		focus_len = 0.45 + 0.35 * strength
+		focus_t = focus_len
+	lines_p = pos
+	lines_t = 0.28
+	if hard:
+		impact = 0.034
+
+
 func register_kill(pos: Vector2, base: int, label: String) -> void:
 	var before := tier()
+	combo_prev = combo
 	combo += 1
+	combo_punch = 1.0
 	combo_t = maxf(COMBO_WINDOW - 0.08 * combo, 2.0)
 	best_combo = maxi(best_combo, combo)
 	var pts := int(round(base * combo * mode_val("mult")))
@@ -1536,7 +1574,13 @@ func kill(e: Enemy, dir: float, quiet := false, style := "blowback") -> void:
 	bodies_node.add_child(b)
 	bodies.append(b)
 	_finisher(e, b, dir, style)
-	b.begin_fall()
+	b.begin_fall(style)
+	var finisher := style in ["behead", "bisect", "stomp", "shred", "wallsmash"]
+	var tr := tier()
+	var cam_k := clampf((combo - 1) / 4.0, 0.0, 1.0)
+	if finisher:
+		cam_k = maxf(cam_k, 0.4)
+	kill_beat(e.position, cam_k if (finisher or tr >= 2) else 0.0, finisher or tr >= 3)
 	if e.kind == "g":
 		spawn_item("bat", free_near(e.position, 6.0, 26.0))
 	if e.kind == "a" and e.st == Enemy.St.CHASE and not alarm and not panels.is_empty():

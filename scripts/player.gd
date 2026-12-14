@@ -49,6 +49,10 @@ var charge := 0.0       # heavy charge, 0..CHARGE_FULL
 var lunge_t := 0.0
 var kick_t := -1.0      # door kick pose, counts up to KICK_TIME
 var throw_t := -1.0     # throw pose
+var vis_t := -1.0       # the drawn blow: runs past the hit window into a follow-through
+var vis_kind := "slash"
+var accel := Vector2.ZERO
+const VIS_STRETCH := 1.5
 const KICK_TIME := 0.22
 const THROW_TIME := 0.2
 
@@ -112,7 +116,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		if overdrive and dt > 0.0 and move_vel.length() > 60.0 and Engine.get_physics_frames() % 3 == 0:
 			ghosts.append({"p": position, "a": aim, "t": 0.14})
+		var mv_prev := move_vel
 		move_vel = move_vel.lerp(mv * SPEED * (1.15 if overdrive else 1.0), minf(1.0, dt * 16.0))
+		if dt > 0.0:
+			accel = accel.lerp((move_vel - mv_prev) / dt / 2600.0, minf(1.0, dt * 12.0))
 		velocity = move_vel * game.ts
 	move_and_slide()
 	dash_cd -= dt
@@ -144,7 +151,11 @@ func _physics_process(delta: float) -> void:
 			if queued and alive:
 				queued = false
 				start_melee()
-	walk += move_vel.length() * dt * 0.09
+	if vis_t >= 0.0:
+		vis_t += dt
+		if vis_t > SWINGS[vis_kind]["time"] * VIS_STRETCH:
+			vis_t = -1.0
+	walk += move_vel.length() * dt * Rig.gait_rate(move_vel.length() / SPEED)
 
 	if Input.is_action_just_pressed("fire") and game.st > 0.12:
 		if has:
@@ -263,6 +274,8 @@ func _swing(kind: String, toward: float) -> void:
 			melee_a = to.angle()
 	aim = melee_a
 	melee_t = 0.0
+	vis_t = 0.0
+	vis_kind = kind
 	melee_cd = 0.06
 	melee_hit = {}
 	queued = false
@@ -319,24 +332,33 @@ func on_dash_hit() -> void:
 func draw_view(ci: CanvasItem) -> void:
 	if not alive:
 		return
+	var v := view()
+	Art.figure(ci, v[0], walk, "p", v[1])
+
+
+## Facing (screen) and pose options for the figure, shared by the x-ray outline.
+func view() -> Array:
 	var al := 0.75 if (dash_t > 0.0 or inv > 0.0) else 1.0
-	var o := {"gun": melee_t < 0.0 and charge <= 0.0, "alpha": al, "move": game.iso_t.basis_xform(move_vel) / SPEED}
+	var o := {"gun": vis_t < 0.0 and charge <= 0.0, "alpha": al, "move": game.iso_t.basis_xform(move_vel) / SPEED,
+		"accel": game.iso_t.basis_xform(accel).limit_length(1.0)}
 	if dash_t > 0.0 or lunge_t > 0.0:
 		o["dash"] = true
 	if kick_t >= 0.0:
 		o["kick"] = kick_t / KICK_TIME
-	if throw_t >= 0.0 and melee_t < 0.0:
+	if throw_t >= 0.0 and vis_t < 0.0:
 		o["throw"] = throw_t / THROW_TIME
 		o["gun"] = false
-	if melee_t >= 0.0:
-		o["swing"] = melee_t / swing_time()
-		o["swing_kind"] = swing
+	if vis_t >= 0.0:
+		o["swing"] = vis_t / (SWINGS[vis_kind]["time"] * VIS_STRETCH)
+		o["swing_kind"] = vis_kind
 	elif charge > 0.0:
 		o["charge"] = charge / CHARGE_FULL
 	var face := aim
-	if melee_t >= 0.0 and swing == "spin":
-		face = melee_a - PI + TAU * ease(clampf(melee_t / swing_time(), 0.0, 1.0), 0.6)
-	Art.figure(ci, game.iso_dir(face), walk, "p", o)
+	if vis_t >= 0.0 and vis_kind == "spin":
+		face = melee_a + TAU * ease(clampf(vis_t / SWINGS["spin"]["time"], 0.0, 1.0), 0.6)
+	elif vis_t >= 0.0:
+		face = melee_a
+	return [game.iso_dir(face), o]
 
 
 func pickup_radius() -> float:

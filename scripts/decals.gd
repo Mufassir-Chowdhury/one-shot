@@ -18,7 +18,22 @@ func add(p: Vector2, rad: float, c: Color) -> void:
 	# a floor already soaked doesn't need every new droplet
 	if mesh.pts.size() > SOFT_CAP and rad < 3.5 and randf() < 0.8:
 		return
-	mesh.fan(Tris.ellipse(p, rad, rad, clampi(int(rad * 1.5), 6, 18)), c)
+	# blood isn't a disc: a ragged, slightly stretched blot, darker and more
+	# viscous than the spray in the air, with a wet sheen on the bigger pools
+	var n := clampi(int(rad * 1.6), 7, 18)
+	var stretch := randf_range(1.0, 1.45)
+	var rot := randf() * TAU
+	var pts := PackedVector2Array()
+	var ph := randf() * TAU
+	for i in n:
+		var t := TAU * i / n
+		var rr := rad * (0.82 + 0.22 * sin(t * 3.0 + ph) + randf_range(-0.08, 0.12))
+		pts.append(p + Vector2(cos(t) * rr * stretch, sin(t) * rr).rotated(rot))
+	var deep := c.darkened(0.28)
+	deep.s = minf(1.0, deep.s * 1.05)
+	mesh.draw_colored_polygon(pts, deep)
+	if rad > 5.0:
+		mesh.fan(Tris.ellipse(p + Vector2(-0.25, -0.3) * rad, rad * 0.32, rad * 0.16, 8), Color(1, 0.75, 0.75, 0.12))
 	queue_redraw()
 
 

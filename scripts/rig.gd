@@ -35,6 +35,10 @@ var outline := true
 var items: Array = []
 var fall_k := 0.0        # 0..1 toppling over along fall_g
 var fall_g := Vector2.RIGHT
+var psc := 1.0           # projection scale (sc also scales radii and strokes)
+var pivot := Vector3.ZERO
+var hk := 1.0            # local scale around pivot: the head is drawn smaller than it's modelled
+var lift := 0.0          # whole figure airborne (thrown by a shot)
 
 
 static var _styles := {}
@@ -54,8 +58,10 @@ static func style(kind: String) -> Dictionary:
 # ---------------------------------------------------------------- projection
 
 func P(v: Vector3) -> Vector2:
+	if hk != 1.0:
+		v = pivot + (v - pivot) * hk
 	v = _fallen(v)
-	return Vector2(v.x, v.y * SQ - v.z) * sc
+	return Vector2(v.x, v.y * SQ - v.z - lift) * psc
 
 
 ## Rotate about the feet so the figure pitches over along fall_g.
@@ -86,6 +92,8 @@ func c(col: Color) -> Color:
 
 
 func depth(v: Vector3) -> float:
+	if hk != 1.0:
+		v = pivot + (v - pivot) * hk
 	v = _fallen(v)
 	return v.y + v.z * 0.02
 
@@ -230,6 +238,8 @@ func flush() -> void:
 					tb.draw_colored_polygon(cm[1], cm[2])
 				"cpoly":
 					tb.fan(cm[1], cm[2])
+				"mesh":
+					tb.add_mesh(cm[1], cm[2], cm[3])
 				"outline":
 					# ink rim: the hull pushed out by the stroke width
 					var h: PackedVector2Array = cm[1]
@@ -267,6 +277,15 @@ static func ik(a: Vector3, b: Vector3, l1: float, l2: float, hint: Vector3) -> V
 	return a + dn * x + perp.normalized() * h
 
 
+## Stride phase per pixel travelled at a normalised speed, so a planted foot
+## moves back exactly as fast as the body moves forward (no skating).
+static func gait_rate(spd: float) -> float:
+	spd = clampf(spd, 0.0, 1.0)
+	var run := clampf((spd - 0.5) / 0.5, 0.0, 1.0)
+	var stride := maxf(3.2, 4.6 * spd + 3.6 * run)
+	return 1.0 / (stride * 1.15)
+
+
 static func rot(v: Vector2, a: float) -> Vector2:
 	return v.rotated(a)
 
@@ -284,8 +303,10 @@ static func human(canvas: CanvasItem, dir: Vector2, walk: float, kind: String, o
 
 func _human(dir: Vector2, walk: float, kind: String, o: Dictionary) -> void:
 	sc = o.get("scale", 1.0)
+	psc = sc
 	alpha = o.get("alpha", 1.0)
 	_setup_fall(o)
+	lift = float(o.get("lift", 0.0))
 	var ghost: bool = o.get("ghost", false)
 	outline = alpha > 0.3
 	var fd := Vector2(dir.x, dir.y / SQ)
@@ -304,11 +325,14 @@ func _human(dir: Vector2, walk: float, kind: String, o: Dictionary) -> void:
 		coat = Color(bo, 1.0)
 		shirt = coat.darkened(0.2)
 		pants = coat.darkened(0.3)
+		skin = coat
+		boot = coat.darkened(0.3)
 		alpha *= bo.a
 	var trim: Color = o.get("trim", accent)
 	var big := kind == "b"
-	var wide := 1.38 if big else (1.12 if kind == "h" else 1.0)
+	var wide := 1.32 if big else (1.1 if kind == "h" else 1.0)
 	var t := Time.get_ticks_msec() / 1000.0
+	var seed := float(kind.unicode_at(0)) * 1.7
 	var mv: Vector2 = o.get("move", Vector2.ZERO)
 	var spd := clampf(mv.length(), 0.0, 1.0)
 	var mg := Vector2(mv.x, mv.y / SQ)
@@ -318,126 +342,215 @@ func _human(dir: Vector2, walk: float, kind: String, o: Dictionary) -> void:
 	var dashing: bool = o.get("dash", false)
 	var kick: float = o.get("kick", -1.0)
 	var stun: float = o.get("stun", 0.0)
+	var slump: float = o.get("slump", 0.0)        # 0..1 knees giving way (dying on its feet)
+	var flail: float = o.get("flail", 0.0)        # 0..1 arms thrown up (blown off its feet)
+	var headless: bool = o.get("headless", false)
+	var legs_only: bool = o.get("legs_only", false)
 	var idle := 1.0 - spd
-	var breathe := sin(t * 2.3 + float(kind.unicode_at(0))) * idle
+	var breathe := sin(t * 2.1 + seed) * idle
+	var run := clampf((spd - 0.5) / 0.5, 0.0, 1.0)
 
-	# ground shadow, soft-edged
+	# ground shadow, soft-edged; it stays on the floor when the body is airborne
 	if not ghost:
-		var sh := Color(0, 0, 0, 0.42 * alpha)
-		canvas_ellipse(Vector2.ZERO, 11.0 * wide * sc, 4.2 * sc, sh)
-		canvas_ellipse(Vector2.ZERO, 7.5 * wide * sc, 2.8 * sc, Color(0, 0, 0, 0.25 * alpha))
+		var sh := Color(0, 0, 0, 0.42 * alpha / (1.0 + lift * 0.08))
+		canvas_ellipse(Vector2(0, lift * psc * 0.0), 10.5 * wide * sc, 4.0 * sc, sh)
+		canvas_ellipse(Vector2.ZERO, 7.0 * wide * sc, 2.6 * sc, Color(0, 0, 0, 0.25 * alpha))
 
-	# --- pelvis: bob (low on contact, high when the legs pass), sway, yaw
-	var run := clampf((spd - 0.55) / 0.45, 0.0, 1.0)
-	var hip_z := 12.8 + 0.9 * spd * (1.0 - absf(sin(walk))) - 0.6 * run
-	if dashing:
-		hip_z = 11.0
-	if kind == "B":
-		hip_z += 0.6
-	var sway := s * sin(walk) * 0.55 * spd
-	var pel_yaw := sin(walk) * 0.22 * spd
-	var lean := md * (1.4 * spd + 1.4 * run)
+	# --- lower body faces where it's going; running backwards, it backpedals
+	var back_pedal := spd > 0.2 and md.dot(f) < -0.35
+	var leg_f := f
+	if spd > 0.15 and not dashing:
+		var want := -md if back_pedal else md
+		leg_f = f.slerp(want, clampf(spd * 1.6, 0.0, 1.0)).normalized()
+	var leg_s := Vector2(-leg_f.y, leg_f.x)
+	var stride_dir := md * (-1.0 if back_pedal else 1.0)
+
+	# --- melee phases: coil (anticipation), strike, follow-through
+	var coil := 0.0
+	var strike := 0.0
+	var follow := 0.0
 	if swing >= 0.0:
-		lean += f * 1.6
+		var u := clampf(swing, 0.0, 1.0)
+		coil = ease(clampf(u / 0.2, 0.0, 1.0), 0.5) * (1.0 - clampf((u - 0.2) / 0.12, 0.0, 1.0))
+		strike = smoothstep(0.18, 0.42, u)
+		follow = smoothstep(0.42, 1.0, u)
+	var charging := o.has("charge")
+	var chg: float = float(o.get("charge", 0.0))
+
+	# --- pelvis: height, bob on footfalls, sway, lean
+	var ph0 := walk
+	var bob := (1.0 - absf(sin(ph0))) * (0.55 * spd + 0.9 * run)
+	var hip_z := 14.7 - 0.5 * spd - 1.5 * run + bob
+	hip_z += sin(t * 0.9 + seed) * 0.15 * idle
 	if dashing:
-		lean += md * 3.5
+		hip_z = 12.0
+	if swing >= 0.0:
+		hip_z -= 1.4 * strike * (1.0 - follow * 0.6) + 0.5 * coil
+		if sk == "spin":
+			hip_z -= 2.2
+		elif sk == "heavy":
+			hip_z -= 2.8 * strike * (1.0 - follow * 0.5)
+	if charging:
+		hip_z -= 1.2 * chg
+	hip_z -= slump * 7.5
+	if kind == "B":
+		hip_z += 0.4
+	var weight := s * sin(t * 0.9 + seed) * 0.5 * idle
+	var sway := leg_s * sin(walk) * 0.6 * spd + weight
+	var pel_yaw := sin(walk) * 0.2 * spd
+	# lean: forward with speed, into acceleration, back against braking
+	var acc: Vector2 = o.get("accel", Vector2.ZERO)
+	var acc_g := Vector2(acc.x, acc.y / SQ)
+	var lean := md * (1.0 * spd + 2.4 * run) + acc_g * 2.2
+	if back_pedal:
+		lean = -lean * 0.4
+	if swing >= 0.0:
+		lean += f * (3.2 * strike * (1.0 - follow * 0.7) - 1.8 * coil)
+		if sk == "heavy":
+			lean += f * 2.0 * strike
+	if dashing:
+		lean += md * 4.5
 	var rec: Vector2 = o.get("recoil", Vector2.ZERO)
 	if rec != Vector2.ZERO:
-		lean += Vector2(rec.x, rec.y / SQ) * 4.5
-	if o.has("charge"):
-		lean -= f * 1.6 * float(o["charge"])
+		lean += Vector2(rec.x, rec.y / SQ) * 5.0
+	if charging:
+		lean -= f * 1.8 * chg
 	if stun > 0.0:
-		lean += Vector2(sin(t * 5.0), cos(t * 4.3)) * 1.4
-	var c0 := G(sway, hip_z)
-	var fp := f.rotated(pel_yaw)
-	var sp := s.rotated(pel_yaw)
+		lean += Vector2(sin(t * 5.0), cos(t * 4.3)) * 1.6
+	lean += f * slump * 3.5
+	var step := f * (2.5 * strike * (1.0 - follow * 0.6)) if swing >= 0.0 else Vector2.ZERO
+	var c0 := G(sway + step, hip_z)
+	var fp := leg_f.rotated(pel_yaw)
+	var sp := leg_s.rotated(pel_yaw)
 
-	# --- chest: counter-twist against the hips, twist into a swing
+	# --- chest twists toward the aim and winds into blows
 	var ch_yaw := -pel_yaw * 0.9
-	if swing >= 0.0 or o.has("charge"):
-		var kk := ease(clampf(swing, 0.0, 1.0), 0.4)
+	if swing >= 0.0 or charging:
 		match sk:
 			"back":
-				ch_yaw = lerpf(0.7, -0.6, kk)
+				ch_yaw = 1.0 * coil + lerpf(0.9, -0.9, strike) * (1.0 - follow * 0.4)
 			"heavy":
-				ch_yaw = lerpf(-0.8, 0.5, kk)
+				ch_yaw = -0.6 * coil + lerpf(-0.5, 0.35, strike)
 			"spin":
-				ch_yaw = 0.3
+				ch_yaw = 0.35
 			_:
-				ch_yaw = lerpf(-0.6, 0.7, kk)
-		if o.has("charge"):
-			ch_yaw = -0.8
+				ch_yaw = -1.0 * coil + lerpf(-0.9, 0.9, strike) * (1.0 - follow * 0.4)
+		if charging:
+			ch_yaw = -0.9 + sin(t * 40.0) * 0.04 * chg
 	var fc := f.rotated(ch_yaw)
 	var scs := s.rotated(ch_yaw)
-	var torso_h := 10.8 + breathe * 0.25
+	var torso_h := 12.0 + breathe * 0.25 - slump * 1.5
 	var ct := c0 + G(lean, torso_h)
 	if big:
-		ct.z += 0.5
+		ct.z += 0.6
 
 	# --- legs (under a long coat they sit behind it)
-	var hem: float = st["hem"]
-	var leg_bias := -3.0 if hem < 10.0 else 0.0
-	var foot_dir := (f * 0.6 + md * 0.4).normalized()
+	var hem: float = float(st["hem"]) * 1.17
+	var leg_bias := -3.0 if hem < 11.0 else 0.0
+	var stance := 2.2 + 0.4 * (1.0 - spd)
 	for k in [-1.0, 1.0]:
-		var hipj: Vector3 = c0 + G(sp * k * 2.4 * wide, -0.6)
+		var hipj: Vector3 = c0 + G(sp * k * 2.2 * wide, -0.6)
 		var ph: float = walk + (PI if k > 0.0 else 0.0)
-		var stride := 6.4 * spd + 1.6 * run
-		var base: Vector2 = Vector2(sway.x, sway.y) * 0.4 + s * k * 2.3 * wide + md * sin(ph) * stride
-		var lift := maxf(0.0, cos(ph)) * (2.4 * spd + 1.8 * run)
-		var ank := G(base, 1.3 + lift)
+		var stride := 4.6 * spd + 3.6 * run
+		var swing_leg := maxf(0.0, cos(ph))           # foot travelling forward, off the ground
+		var base: Vector2 = Vector2(sway.x, sway.y) * 0.3 + leg_s * k * stance * wide + stride_dir * sin(ph) * stride
+		var lift_z := swing_leg * (2.0 * spd + 3.2 * run)
+		# running: heel kicks up behind before the knee drives through
+		lift_z += run * 3.2 * swing_leg * maxf(0.0, -sin(ph))
+		var ank := G(base, 1.3 + lift_z)
+		var knee_hint := G(leg_f * 1.0 + leg_s * k * 0.12, 0.0)
 		if dashing:
-			ank = G(s * k * 2.6 + md * k * 6.0, 1.3)
+			ank = G(leg_s * k * 2.6 + md * k * 6.5, 1.3 + (2.5 if k > 0.0 else 0.0))
+		if swing >= 0.0:
+			# a split stance: lead foot steps in, rear foot braces
+			var lead := 1.0 if k > 0.0 else -1.0
+			ank = G(Vector2(base.x, base.y) + f * lead * (2.8 * strike + 1.0 * coil) * (1.0 - follow * 0.5) + step * (0.6 if k > 0.0 else 0.0), 1.3)
+			if sk == "spin":
+				ank = G(leg_s * k * 4.0, 1.3)
+		if charging:
+			ank = G(leg_s * k * 3.0 + f * k * 2.5 * chg, 1.3)
+		if slump > 0.0:
+			# knees fold forward and down; feet stay put
+			knee_hint = G(f * 2.0 + leg_s * k * 0.5, -0.5)
+			ank = G(leg_s * k * 2.4 + f * k * 0.6, 1.3)
 		if kick >= 0.0 and k > 0.0:
 			var ext := sin(clampf(kick, 0.0, 1.0) * PI)
-			ank = G(s * k * 1.5 + f * 13.0 * ext, 1.3 + 8.5 * ext)
-		var knee := ik(hipj, ank, 5.75, 5.75, G(f * 1.0 + s * k * 0.1, 0.0))
-		limb(hipj, knee, 2.35 * wide, 1.75 * wide, pants, leg_bias)
-		limb(knee, ank, 1.75 * wide, 1.25 * wide, pants, leg_bias)
-		var fdir := foot_dir if not (kick >= 0.0 and k > 0.0) else f
-		var toe := ank + G(fdir * 3.6, -0.7)
-		limb(ank + G(-fdir * 0.6, -0.4), toe, 1.55 * wide, 1.35 * wide, boot, 0.01 + leg_bias)
+			ank = G(leg_s * k * 1.2 + f * 15.0 * ext, 1.3 + 9.0 * ext)
+		var knee := ik(hipj, ank, 7.3, 7.3, knee_hint)
+		limb(hipj, knee, 2.15 * wide, 1.6 * wide, pants, leg_bias)
+		limb(knee, ank, 1.6 * wide, 1.1 * wide, pants, leg_bias)
+		# the foot rolls: toe down while it's in the air, flat on the ground
+		var fdir := leg_f if not (kick >= 0.0 and k > 0.0) else f
+		var toe_z := -0.7 - swing_leg * 1.2 * run
+		var toe := ank + G(fdir * 3.4, toe_z)
+		limb(ank + G(-fdir * 0.7, -0.4), toe, 1.4 * wide, 1.15 * wide, boot, 0.01 + leg_bias)
+
+	if legs_only:
+		# cut at the waist: a red stump on top of the hips
+		var top := c0 + G(Vector2.ZERO, 1.2)
+		var cmds := block_cmds(c0 + G(Vector2.ZERO, -1.2), top, fp, sp, fp, sp, 3.0 * wide, 2.0, 3.1 * wide, 2.1, pants, true)
+		cmds.append(["cpoly", ellipse_pts(P(top), 3.0 * sc, 1.6 * sc, 12), c(Color("#7a0b1e"))])
+		cmds.append(["cpoly", ellipse_pts(P(top) + Vector2(0, -0.3) * sc, 1.6 * sc, 0.8 * sc, 10), c(Color("#d9c2b0"))])
+		_push(depth(c0) + 0.2, cmds)
+		flush()
+		return
 
 	# --- coat skirt / long coat that trails when you move
-	if hem < 10.0:
-		var trail := md * (1.6 + 4.0 * spd) * -1.0
-		var flap := sin(walk * 2.0) * 0.6 * spd
-		var cb := G(trail + s * flap, hem)
+	if hem < 11.0:
+		var trail := md * (1.8 + 4.5 * spd) * -1.0
+		var flap := sin(walk * 2.0) * 0.7 * spd + sin(t * 1.7 + seed) * 0.25
+		if swing >= 0.0:
+			trail -= f * 3.0 * strike + fc.orthogonal() * 2.0 * strike * (1.0 if sk != "back" else -1.0)
+		var cb := G(trail + s * flap + lean * 0.3, hem - slump * 4.0)
 		var top := c0 + G(Vector2.ZERO, 0.4)
-		var wb := 4.4 * wide + 1.2 * spd
-		var cmds := block_cmds(cb, top, f, s, fp, sp, wb, 3.4, 3.7 * wide, 2.5, coat.darkened(0.08), false)
-		# the open front shows the trousers between the coat panels
+		var wb := 4.2 * wide + 1.4 * spd + 1.0 * strike
+		var cmds := block_cmds(cb, top, f, s, fp, sp, wb, 3.2, 3.4 * wide, 2.3, coat.darkened(0.08), false)
 		if f.y > -0.1:
-			var a0 := face_pt(cb, top, f, s, fp, sp, wb, 3.4, 3.7 * wide, 2.5, -0.18, 0.0)
-			var a1 := face_pt(cb, top, f, s, fp, sp, wb, 3.4, 3.7 * wide, 2.5, 0.18, 0.0)
-			var a2 := face_pt(cb, top, f, s, fp, sp, wb, 3.4, 3.7 * wide, 2.5, 0.05, 0.95)
+			var a0 := face_pt(cb, top, f, s, fp, sp, wb, 3.2, 3.4 * wide, 2.3, -0.18, 0.0)
+			var a1 := face_pt(cb, top, f, s, fp, sp, wb, 3.2, 3.4 * wide, 2.3, 0.18, 0.0)
+			var a2 := face_pt(cb, top, f, s, fp, sp, wb, 3.2, 3.4 * wide, 2.3, 0.05, 0.95)
 			cmds.append(["poly", PackedVector2Array([a0, a1, a2]), c(shirt.darkened(0.2))])
 		_push(depth(c0) + 0.1, cmds)
 
 	# --- torso
-	var tb := c0 + G(Vector2.ZERO, -0.8)
-	var w0 := 3.3 * wide
-	var d0 := 2.3 * wide * (1.25 if big else 1.0)
-	var w1 := 4.7 * wide
-	var d1 := 2.6 * wide
-	var tcmds := block_cmds(tb, ct, fp, sp, fc, scs, w0, d0, w1, d1, coat, true)
+	var tbase := c0 + G(Vector2.ZERO, -0.8)
+	var w0 := 3.0 * wide
+	var d0 := 2.0 * wide * (1.3 if big else 1.0)
+	var w1 := 4.3 * wide
+	var d1 := 2.3 * wide
+	var tcmds := block_cmds(tbase, ct, fp, sp, fc, scs, w0, d0, w1, d1, coat, true)
 	var front := f.y > -0.12
-	_torso_details(tcmds, kind, tb, ct, fp, sp, fc, scs, w0, d0, w1, d1, front, coat, shirt, accent, trim)
+	_torso_details(tcmds, kind, tbase, ct, fp, sp, fc, scs, w0, d0, w1, d1, front, coat, shirt, accent, trim)
 	_push(depth(c0 + G(Vector2.ZERO, 6.0)), tcmds)
 
 	# --- arms
-	_arms(kind, o, c0, ct, fc, scs, w1, md, spd, run, walk, coat, skin, trim, wide)
+	var pose := {"coil": coil, "strike": strike, "follow": follow, "flail": flail, "slump": slump, "lean": lean}
+	_arms(kind, o, c0, ct, fc, scs, w1, md, spd, run, walk, coat, skin, trim, wide, pose)
 
-	# --- head
-	var head := ct + G(lean * 0.25, 5.9 + (0.4 if big else 0.0))
+	# --- head: steadied against the bob, turned a touch further toward the aim
+	var head := ct + G(lean * 0.2 + fc * 0.3 * slump, 4.5 + (0.4 if big else 0.0) - bob * 0.3 - slump * 1.2)
 	if stun > 0.0:
 		head += G(Vector2(sin(t * 6.0), cos(t * 5.0)) * 0.6, 0.0)
-	limb(ct + G(Vector2.ZERO, 0.2), head + G(Vector2.ZERO, -2.6), 1.7 * wide, 1.5 * wide, skin.darkened(0.12), 0.05)
-	_head(kind, head, skin, hair, accent, trim, big)
+	if headless:
+		var neck := ct + G(Vector2.ZERO, 1.2)
+		_push(depth(neck) + 0.05, [
+			["cpoly", ellipse_pts(P(neck), 1.9 * sc, 1.0 * sc, 10), c(Color("#7a0b1e"))],
+			["cpoly", ellipse_pts(P(neck) + Vector2(0, -0.2) * sc, 0.8 * sc, 0.45 * sc, 8), c(Color("#e8d8c8"))],
+		])
+	else:
+		limb(ct + G(Vector2.ZERO, 0.2), head + G(Vector2.ZERO, -2.2), 1.25 * wide, 1.1 * wide, skin.darkened(0.12), 0.05)
+		# the head is modelled at the old size and drawn smaller: adult proportions
+		pivot = head
+		hk = 0.74
+		sc = psc * hk
+		_head(kind, head, skin, hair, accent, trim, big)
+		hk = 1.0
+		sc = psc
 	if kind == "p":
 		_scarf(ct, md, spd, walk, accent)
 	flush()
 	if stun > 0.0:
-		var hp := P(head + G(Vector2.ZERO, 7.0))
+		var hp := P(head + G(Vector2.ZERO, 6.0))
 		for i in 3:
 			var ang := t * 5.0 + i * TAU / 3.0
 			var q := hp + Vector2(cos(ang) * 8.0, sin(ang) * 3.0) * sc
@@ -518,94 +631,126 @@ func _torso_details(cmds: Array, kind: String, tb: Vector3, ct: Vector3, fb: Vec
 				cmds.append(["circle", fpt.call(0.0, v), 0.5 * sc, c(trim)])
 
 
-func _arms(kind: String, o: Dictionary, c0: Vector3, ct: Vector3, fc: Vector2, scs: Vector2, w1: float, md: Vector2, spd: float, run: float, walk: float, coat: Color, skin: Color, trim: Color, wide: float) -> void:
+## Blade pose for a blow at progress u: [angle offset from facing, reach, height].
+## Keyed poses: rest -> coil (anticipation) -> strike (fast) -> settle.
+static func swing_pose(sk: String, u: float) -> Vector3:
+	var keys: Array
+	match sk:
+		"back":
+			keys = [Vector3(0.7, 8.0, 0.5), Vector3(2.3, 7.0, 1.5), Vector3(-2.0, 10.5, 0.0), Vector3(-1.4, 9.0, -1.0)]
+		"heavy":
+			keys = [Vector3(-0.6, 7.0, 4.0), Vector3(-0.3, 3.0, 11.0), Vector3(0.15, 12.5, -9.0), Vector3(0.1, 10.0, -6.0)]
+		"spin":
+			keys = [Vector3(1.3, 11.5, -1.0), Vector3(1.3, 11.5, -1.0), Vector3(1.3, 11.5, -1.0), Vector3(1.0, 10.0, -1.5)]
+		_:
+			keys = [Vector3(-0.7, 8.0, 0.5), Vector3(-2.4, 7.0, 1.8), Vector3(1.9, 10.5, -0.5), Vector3(1.35, 9.0, -1.2)]
+	u = clampf(u, 0.0, 1.0)
+	if u < 0.2:
+		return keys[0].lerp(keys[1], ease(u / 0.2, 0.45))
+	if u < 0.42:
+		var k := (u - 0.2) / 0.22
+		return keys[1].lerp(keys[2], k * k * (3.0 - 2.0 * k))
+	return keys[2].lerp(keys[3], ease((u - 0.42) / 0.58, 0.5))
+
+
+func _arms(kind: String, o: Dictionary, c0: Vector3, ct: Vector3, fc: Vector2, scs: Vector2, w1: float, md: Vector2, spd: float, run: float, walk: float, coat: Color, skin: Color, trim: Color, wide: float, pose: Dictionary) -> void:
 	var sleeve := coat.darkened(0.05)
 	var glove := skin if not (kind == "s" or kind == "h") else Color("#1c1d21")
+	if o.has("body"):
+		glove = coat
 	var swing: float = o.get("swing", -1.0)
 	var sk: String = o.get("swing_kind", "slash")
 	var held: String = o.get("held", "")
-	var chest := G(Vector2(ct.x, ct.y), ct.z - 2.5)
+	var chest := G(Vector2(ct.x, ct.y), ct.z - 3.0)
 	var targets := {}
 	var hints := {}
 	var blade := false
-	var bl_ang := 0.0
 	var gun: bool = o.get("gun", false)
 	var throwing := o.has("throw")
 	var charging := o.has("charge")
+	var strike: float = pose["strike"]
+	var flail: float = pose["flail"]
+	var slump: float = pose["slump"]
+	var t := Time.get_ticks_msec() / 1000.0
 	for k in [-1.0, 1.0]:
-		var shj: Vector3 = ct + G(scs * k * (w1 + 0.4), -1.3)
+		var shj: Vector3 = ct + G(scs * k * (w1 + 0.3), -1.4)
 		var ph: float = walk + (0.0 if k > 0.0 else PI)
-		var hang: Vector3 = shj + G(md * -sin(ph) * (3.0 * spd + 2.0 * run) + scs * k * 0.9 - fc * 0.4, -10.2 + maxf(0.0, -sin(ph)) * run * 3.0)
-		targets[k] = hang
-		hints[k] = G(-fc * 1.0 + scs * k * 0.15, 0.0)
+		# walking: loose counter-swing. running: elbows bent ~90 degrees, fists pump
+		var swing_f := -sin(ph)
+		var walk_hand: Vector3 = shj + G(md * swing_f * 3.2 * spd + scs * k * 0.8 - fc * 0.3, -11.6 + spd * 0.6)
+		var run_hand: Vector3 = shj + G(md * swing_f * 4.6 + scs * k * 0.4 + md * 1.5, -7.2 + maxf(0.0, swing_f) * 3.0)
+		targets[k] = walk_hand.lerp(run_hand, run)
+		hints[k] = G(-fc * 1.0 + scs * k * 0.35, -0.4).lerp(G(-md * 1.0 + scs * k * 0.25, -0.6), run)
+	if gun and not throwing:
+		var gz := 20.5
+		var one_hand := run > 0.35
+		targets[1.0] = G(Vector2(c0.x, c0.y) + f * 9.5 + s * 0.8, gz) if one_hand else G(Vector2(c0.x, c0.y) + f * 8.0 + s * 0.6, gz)
+		hints[1.0] = G(-f * 0.4 + s * 1.0, -1.0)
+		if not one_hand:
+			targets[-1.0] = G(Vector2(c0.x, c0.y) + f * 6.8 - s * 0.2, gz - 0.6)
+			hints[-1.0] = G(-f * 0.4 - s * 1.0, -1.0)
+	var tip := Vector3.ZERO
+	var hand_b := Vector3.ZERO
 	if swing >= 0.0 or charging:
-		var kk := ease(clampf(swing, 0.0, 1.0), 0.4)
-		var base := f.angle()
-		var ang := base + lerpf(-1.9, 1.5, kk)
-		var reach := 9.5
+		var pz := swing_pose(sk if not charging else "heavy", swing if not charging else 0.2)
 		if charging:
-			ang = base + lerpf(-1.9, -2.6, float(o["charge"]))
-			reach = 8.0
-		elif sk == "back":
-			ang = base + lerpf(1.6, -1.8, kk)
-		elif sk == "spin":
-			ang = base + 1.1
-			reach = 11.0
-		elif sk == "heavy":
-			ang = base + lerpf(-2.4, 0.6, ease(clampf(swing, 0.0, 1.0), 0.25))
-			reach = 12.0
-		targets[1.0] = chest + G(Vector2.from_angle(ang) * reach, 1.5)
-		hints[1.0] = G(-Vector2.from_angle(ang) * 0.5, -1.0)
-		targets[-1.0] = chest + G(fc * 4.5 - scs * 1.5, -1.0)
+			pz.z += sin(t * 38.0) * 0.4 * float(o["charge"])
+		var ang := f.angle() + pz.x
+		var dirv := Vector2.from_angle(ang)
+		hand_b = chest + G(dirv * pz.y, pz.z)
+		targets[1.0] = hand_b
+		hints[1.0] = G(-dirv * 0.6 + Vector2(-dirv.y, dirv.x) * 0.3, -1.0)
+		# the off hand flies back for balance as the blow lands
+		targets[-1.0] = chest + G(-fc * (1.5 + 3.5 * strike) - scs * (3.0 + 2.0 * strike), -1.5 + 1.5 * strike)
+		hints[-1.0] = G(-scs, -0.5)
+		if sk == "heavy" or charging:
+			targets[-1.0] = hand_b + G(-dirv * 1.6, -0.6)
 		blade = true
-		bl_ang = ang
+		var shoulder: Vector3 = ct + G(scs * (w1 + 0.3), -1.4)
+		var bd3 := (hand_b - shoulder)
+		if sk != "heavy" and not charging:
+			bd3 = G(dirv, -0.15)
+		tip = hand_b + bd3.normalized() * 15.5
 	elif throwing:
 		var tk: float = clampf(o["throw"], 0.0, 1.0)
 		var ta := f.angle() + lerpf(-2.6, 0.2, ease(tk, 0.3))
-		targets[1.0] = chest + G(Vector2.from_angle(ta) * 10.0, 3.0 * (1.0 - tk))
+		targets[1.0] = chest + G(Vector2.from_angle(ta) * 10.0, 3.5 * (1.0 - tk))
 		targets[-1.0] = chest + G(fc * 8.0, 0.5)
-	elif gun:
-		var gz := 19.0
-		targets[1.0] = G(Vector2(c0.x, c0.y) + f * 8.5 + s * 0.6, gz)
-		targets[-1.0] = G(Vector2(c0.x, c0.y) + f * 7.2 - s * 0.2, gz - 0.6)
-		hints[1.0] = G(-f * 0.4 + s * 1.0, -1.0)
-		hints[-1.0] = G(-f * 0.4 - s * 1.0, -1.0)
 	if o.get("shield", false):
-		targets[-1.0] = G(Vector2(c0.x, c0.y) + f * 7.0 - s * 1.0, 15.5)
+		targets[-1.0] = G(Vector2(c0.x, c0.y) + f * 7.0 - s * 1.0, 16.5)
 	if o.get("roar", false):
-		# brute rears up before a charge: arms thrown wide and high
-		var shake := sin(Time.get_ticks_msec() / 40.0) * 0.6
+		var shake := sin(t * 25.0) * 0.6
 		for k in [-1.0, 1.0]:
-			targets[k] = ct + G(scs * k * 9.0 + fc * 2.0, 4.0 + shake)
+			targets[k] = ct + G(scs * k * 9.0 + fc * 2.0, 4.5 + shake)
 			hints[k] = G(scs * k, -1.0)
 	if o.get("reach", false):
-		targets[1.0] = chest + G(f * 10.0 + s * 1.0, 1.0)
+		targets[1.0] = chest + G(f * 11.0 + s * 1.0, 1.5)
 	for k in [-1.0, 1.0]:
-		var shj: Vector3 = ct + G(scs * k * (w1 + 0.4), -1.3)
+		var shj: Vector3 = ct + G(scs * k * (w1 + 0.3), -1.4)
+		if flail > 0.0:
+			# thrown off its feet: arms fly up and trail behind the body
+			targets[k] = (targets[k] as Vector3).lerp(shj + G(-f * 3.5 + scs * k * 4.5, 8.5), flail)
+			hints[k] = G(scs * k, 0.5)
+		if slump > 0.0:
+			targets[k] = (targets[k] as Vector3).lerp(shj + G(fc * 3.0 + scs * k * 1.6, -11.0), slump)
 		var hand: Vector3 = targets[k]
-		var elbow := ik(shj, hand, 5.6, 5.4, hints[k])
-		# deltoid, upper arm, forearm, hand
-		ball(shj + G(-scs * 0.0, 0.1), 1.95 * wide, 1.75 * wide, sleeve, 0.02, 0.15)
-		limb(shj, elbow, 1.85 * wide, 1.55 * wide, sleeve)
-		limb(elbow, hand, 1.55 * wide, 1.2 * wide, sleeve, 0.01)
-		ball(hand, 1.45 * wide, 1.35 * wide, glove, 0.03, 0.25)
+		var elbow := ik(shj, hand, 6.4, 6.0, hints[k])
+		ball(shj, 1.6 * wide, 1.45 * wide, sleeve, 0.02, 0.15)
+		limb(shj, elbow, 1.55 * wide, 1.3 * wide, sleeve)
+		limb(elbow, hand, 1.3 * wide, 1.0 * wide, sleeve, 0.01)
+		ball(hand, 1.2 * wide, 1.1 * wide, glove, 0.03, 0.25)
 		if k > 0.0 and held != "" and not blade and not gun:
 			var hd := (f * 0.55 + md * 0.2).normalized()
 			var end := hand + G(hd * 6.0, -11.0)
+			if run > 0.3:
+				end = hand + G(-md * 4.0, 9.0)       # bat over the shoulder at a run
 			if held == "bat":
 				limb(hand + G(-hd * 1.0, 1.5), end, 0.9, 1.5, Color("#6b4a30"), 0.04)
 			else:
 				limb(hand, end, 0.7, 0.7, Color("#6c7380"), 0.04)
 	if blade:
-		var hand: Vector3 = targets[1.0]
-		var bd := Vector2.from_angle(bl_ang)
-		var tip := hand + G(bd * 17.0, 0.6)
-		_push(depth(hand.lerp(tip, 0.6)) + 0.05, [
-			["line", P(hand - G(bd * 2.2)), P(hand + G(bd * 0.8)), c(INK), 2.6 * sc],
-			["line", P(hand + G(bd * 0.8)), P(tip), c(Color("#aab1bb")), 2.0 * sc],
-			["line", P(hand + G(bd * 1.0, 0.3)), P(tip), c(Color(1, 1, 1, 0.85)), 0.7 * sc],
-		])
-	elif gun:
+		_blade(hand_b, tip, swing, sk, charging)
+	elif gun and not throwing:
 		var grip: Vector3 = targets[1.0]
 		var ln := 9.0 if kind == "p" else (13.0 if kind == "s" else 11.0)
 		var muzzle := grip + G(f * ln, 0.5)
@@ -618,7 +763,7 @@ func _arms(kind: String, o: Dictionary, c0: Vector3, ct: Vector3, fc: Vector2, s
 		cmds.append(["line", P(grip + G(f * 1.5)), P(grip + G(f * 1.5, -3.0)), c(INK), 1.8 * sc])
 		_push(depth(grip.lerp(muzzle, 0.5)) + 0.06, cmds)
 	if o.get("shield", false):
-		var cen := G(Vector2(c0.x, c0.y) + f * 8.5, 14.5)
+		var cen := G(Vector2(c0.x, c0.y) + f * 8.5, 15.5)
 		var corners := [cen + G(s * 7.5, 9.5), cen + G(-s * 7.5, 9.5), cen + G(-s * 7.5, -10.0), cen + G(s * 7.5, -10.0)]
 		var poly := PackedVector2Array()
 		for q in corners:
@@ -631,6 +776,58 @@ func _arms(kind: String, o: Dictionary, c0: Vector3, ct: Vector3, fc: Vector2, s
 			["line", P(cen + G(s * 5.0, 8.0)), P(cen + G(s * 2.0, 8.0)), c(Color(1, 1, 1, 0.55)), 1.0 * sc],
 			["line", P(cen + G(Vector2.ZERO, 3.0)), P(cen + G(Vector2.ZERO, -4.0)), c(Color("#d6d6d0", 0.7)), 1.0 * sc],
 		])
+
+
+## The blade, and behind it a smear: a crescent swept by the edge over the
+## last few frames, bright at the leading edge and fading out behind.
+func _blade(hand: Vector3, tip: Vector3, swing: float, sk: String, charging: bool) -> void:
+	var bd := (tip - hand).normalized()
+	_push(depth(hand.lerp(tip, 0.6)) + 0.05, [
+		["line", P(hand - bd * 2.2), P(hand + bd * 0.8), c(INK), 2.6 * sc],
+		["line", P(hand + bd * 0.8), P(tip), c(Color("#aab1bb")), 2.0 * sc],
+		["line", P(hand + bd * 1.0 + G(Vector2.ZERO, 0.3)), P(tip), c(Color(1, 1, 1, 0.9)), 0.7 * sc],
+	])
+	if charging or swing < 0.16 or swing > 0.8:
+		return
+	var fade := 1.0 - smoothstep(0.5, 0.8, swing)
+	var n := 12
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var chest_off := hand - _hand_at(sk, swing)
+	for j in n:
+		var u := swing - j * 0.022
+		if u < 0.16:
+			break
+		var h := _hand_at(sk, u) + chest_off
+		var tp := _tip_at(sk, u, h)
+		var k := 1.0 - float(j) / n
+		var a := k * k * fade * alpha
+		pts.append(P(h.lerp(tp, 0.35)))
+		pts.append(P(tp + (tp - h).normalized() * 1.5))
+		cols.append(Color(1.0, 0.85, 0.8, 0.0))
+		cols.append(Color(1.0, 0.97, 0.92, 0.85 * a))
+		if j > 0:
+			var b := (j - 1) * 2
+			idx.append_array([b, b + 1, b + 3, b, b + 3, b + 2])
+	if idx.is_empty():
+		return
+	_push(depth(hand) + 0.2, [["mesh", pts, cols, idx]])
+
+
+func _hand_at(sk: String, u: float) -> Vector3:
+	var pz := swing_pose(sk, u)
+	var dirv := Vector2.from_angle(f.angle() + pz.x)
+	return G(dirv * pz.y, pz.z)
+
+
+func _tip_at(sk: String, u: float, h: Vector3) -> Vector3:
+	var pz := swing_pose(sk, u)
+	var dirv := Vector2.from_angle(f.angle() + pz.x)
+	if sk == "heavy":
+		# overhead chop: the blade points out along the arm from the shoulder
+		return h + (h - G(Vector2.ZERO, 1.6)).normalized() * 15.5
+	return h + G(dirv, -0.15).normalized() * 15.5
 
 
 func _head(kind: String, head: Vector3, skin: Color, hair: Color, accent: Color, trim: Color, big: bool) -> void:
@@ -756,6 +953,7 @@ static func dog(canvas: CanvasItem, dir: Vector2, walk: float, o: Dictionary) ->
 func _dog(dir: Vector2, walk: float, o: Dictionary) -> void:
 	alpha = o.get("alpha", 1.0)
 	sc = o.get("scale", 1.0)
+	psc = sc
 	_setup_fall(o)
 	outline = alpha > 0.3
 	var fd := Vector2(dir.x, dir.y / SQ)
