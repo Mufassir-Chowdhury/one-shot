@@ -1,0 +1,71 @@
+name: Release
+
+# Push a tag like v1.0.0 and this builds Windows and Linux, runs the smoke
+# test, and publishes a GitHub release with both zips attached.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install Godot and export templates
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          wget -q "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          wget -q "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest"
+          unzip -qj "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+            'templates/linux_release.x86_64' 'templates/windows_release_x86_64.exe' \
+            'templates/version.txt' -d "$dest"
+          rm -f ./*.zip ./*.tpz
+
+      - name: Import project
+        run: godot --headless --import
+
+      - name: Smoke test
+        run: godot --headless res://tests/smoke_test.tscn
+
+      - name: Export and package
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p build/linux/OneShot build/windows/OneShot dist
+          godot --headless --export-release "Linux" build/linux/OneShot/one-shot.x86_64
+          godot --headless --export-release "Windows" build/windows/OneShot/one-shot.exe
+          chmod +x build/linux/OneShot/one-shot.x86_64
+          cp README.md build/linux/OneShot/ && cp README.md build/windows/OneShot/
+          (cd build/windows && zip -qr "../../dist/OneShot-${tag}-windows-x86_64.zip" OneShot)
+          (cd build/linux && tar -czf "../../dist/OneShot-${tag}-linux-x86_64.tar.gz" OneShot)
+          ls -l dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          notes=".github/release-notes/${tag}.md"
+          [ -f "$notes" ] || notes=/dev/null
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "One Shot ${tag}" --notes-file "$notes"
+          fi
