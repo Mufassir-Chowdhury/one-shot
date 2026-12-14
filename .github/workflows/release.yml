@@ -1,15 +1,18 @@
 name: Release
 
-# Push a tag like v1.0.0 and this builds Windows and Linux, runs the smoke
-# test, and publishes a GitHub release with both zips attached.
+# Push a tag like v1.0.0, or run this from the Actions tab with a version,
+# and it builds Windows and Linux, runs the smoke test, and publishes a
+# GitHub release with both downloads attached. Run by hand, it tags the
+# commit it was started on.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to release (e.g. v1.0.0)"
+        description: "Version to release (e.g. v1.0.0)"
         required: true
+        default: "v1.0.0"
 
 permissions:
   contents: write
@@ -22,8 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - name: Install Godot and export templates
         run: |
@@ -67,5 +68,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" dist/* --title "One Shot ${tag}" --notes-file "$notes"
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "One Shot ${tag}" --notes-file "$notes"
           fi
