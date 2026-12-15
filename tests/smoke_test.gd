@@ -1,5 +1,5 @@
 extends Node
-## Headless smoke test:  godot --headless res://tests/smoke_test.tscn
+## Headless smoke test:  godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 ## Drives the real game through its systems and exits non-zero on failure:
 ##   0. a controller alone can start, skip the intro, aim, fire and pause
 ##   1. aim assist locks on, a piercing shot drops a line of guards,
@@ -28,6 +28,11 @@ var failures: Array = []
 
 
 func _ready() -> void:
+	# Checks count physics steps but the game's room logic runs per frame. On
+	# a loaded machine Godot can run several physics steps in one frame to
+	# catch up, and a check would then look before the game has reacted.
+	# One step per frame keeps the two in lockstep.
+	Engine.max_physics_steps_per_frame = 1
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	game = scene.instantiate()
 	add_child(game)

@@ -45,7 +45,7 @@ jobs:
         run: godot --headless --import
 
       - name: Smoke test
-        run: godot --headless res://tests/smoke_test.tscn
+        run: godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 
       - name: Export and package
         run: |

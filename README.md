@@ -292,7 +292,7 @@ scripts/sfx.gd         synthesised sound effects and music (no audio files)
 scripts/rig.gd         painted characters: posed 3D skeleton, IK, cloth, falls
 scripts/tris.gd        draw-call batcher: draw_* calls in, one triangle mesh out
 scripts/hud.gd, overlay.gd, art.gd, level_art.gd, decals.gd, body.gd, enemy_bullet.gd
-tests/smoke_test.tscn  headless test: godot --headless res://tests/smoke_test.tscn
+tests/smoke_test.tscn  headless test: godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 ```
 
 Rooms are plain text in `scripts/levels.gd`: `#` wall, `D` door, `P` player, `E` exit, `X` / `O` furniture (the theme picks what), `L` lamp, `A` alarm panel, `g` grunt, `d` dog, `s` gunner, `h` riot shield, `b` brute, `a` alarm runner, `B` boss, `S` boss reinforcement spawn. Each room also has a `theme`, a tip, and optional `radio` lines and `chapter` card.
